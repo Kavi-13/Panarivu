@@ -185,7 +185,7 @@ class LockController extends ChangeNotifier {
   /// Shows the fingerprint prompt; unlocks on success.
   Future<bool> unlockWithBiometrics() async {
     if (!canUseBiometrics || _authenticating) return false;
-    final ok = await _guardAuth(() => biometrics.authenticate('Unlock Budget Tracker'));
+    final ok = await _guardAuth(() => biometrics.authenticate('Unlock Panarivu'));
     if (ok) {
       await _resetAttempts();
       locked = false;
@@ -202,7 +202,7 @@ class LockController extends ChangeNotifier {
         notifyListeners();
         return false;
       }
-      if (!await _guardAuth(() => biometrics.authenticate('Confirm fingerprint for Budget Tracker'))) return false;
+      if (!await _guardAuth(() => biometrics.authenticate('Confirm fingerprint for Panarivu'))) return false;
     }
     biometricsEnabled = on;
     await store.write(_kBio, on ? '1' : '0');
@@ -228,7 +228,7 @@ class LockController extends ChangeNotifier {
   // ---------------------------------------------------------------- lifecycle
 
   /// Runs [action] (a file picker, the share sheet…) without the trip to another
-  /// app counting as leaving Budget Tracker.
+  /// app counting as leaving Panarivu.
   Future<T> whileExternal<T>(Future<T> Function() action) async {
     _external++;
     try {

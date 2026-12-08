@@ -66,7 +66,7 @@ class _BudgetAppState extends State<BudgetApp> with WidgetsBindingObserver {
       ThemePref.system => _brightness,
     };
     return MaterialApp(
-      title: 'Budget Tracker',
+      title: 'Panarivu',
       debugShowCheckedModeBanner: false,
       theme: buildTheme(b), // also points AppColors at this palette
       // Keyed so every screen rebuilds with the new palette (controllers live above, no data lost).

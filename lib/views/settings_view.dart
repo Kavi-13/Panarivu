@@ -89,18 +89,6 @@ class SettingsView extends StatelessWidget {
         if (reminders != null) _ReminderCard(reminders),
         if (backup != null) _BackupCard(backup),
         if (lock != null) _LockCard(lock),
-        AppCard(
-          child: Row(children: [
-            Image.asset('assets/brand/ta_mark.png', width: 44, height: 44, semanticLabel: 'Techinsight AI logo'),
-            const SizedBox(width: AppSpace.md),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('Made by Techinsight AI', style: AppText.cardTitle),
-                Text('Your data stays on this phone.', style: AppText.small),
-              ]),
-            ),
-          ]),
-        ),
       ]),
     );
   }
@@ -127,7 +115,7 @@ class _ReminderCard extends StatelessWidget {
       builder: (ctx) => AlertDialog(
         title: const Text('Keep reminders on time'),
         content: const Text('Some phones (Xiaomi, Oppo, Vivo, Realme, Samsung) stop reminders to save battery. '
-            'Allow Budget Tracker to run in background: Settings → Battery → No restrictions.'),
+            'Allow Panarivu to run in background: Settings → Battery → No restrictions.'),
         actions: [
           TextButton(
             onPressed: () {
@@ -353,7 +341,7 @@ class _LockCard extends StatelessWidget {
 
   /// Asks for a new PIN twice. Returns it, or null if the user backed out.
   static Future<String?> _newPin(BuildContext context) async {
-    final first = await askPin(context, title: 'Set a PIN', message: 'Choose a 4–6 digit PIN to open Budget Tracker.');
+    final first = await askPin(context, title: 'Set a PIN', message: 'Choose a 4–6 digit PIN to open Panarivu.');
     if (first == null || !context.mounted) return null;
     return askPin(context,
         title: 'Confirm PIN',
@@ -467,20 +455,33 @@ class _LockCard extends StatelessWidget {
   }
 }
 
-/// Who made the app and who owns it.
+/// The app, who made it and who owns it.
 class _AboutCard extends StatelessWidget {
   const _AboutCard();
 
   @override
-  Widget build(BuildContext context) => AppCard(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const CardTitle('About'),
-          const SizedBox(height: AppSpace.xs),
-          Text('Made by TechInsight AI', style: AppText.body.copyWith(color: AppColors.text)),
-          const SizedBox(height: AppSpace.xs),
-          Text('© 2026 Kaviraj P R and TechInsight AI. All rights reserved.', style: AppText.small),
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return AppCard(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        // the logo carries the Tamil name and "Intelligent Finance Tracker · by TechInsight AI"
+        Image.asset(dark ? 'assets/brand/logo_h_dark.png' : 'assets/brand/logo_h.png', height: 96, semanticLabel: 'Panarivu, Intelligent Finance Tracker'),
+        const SizedBox(height: AppSpace.md),
+        Row(children: [
+          Image.asset('assets/brand/ta_mark.png', width: 36, height: 36, semanticLabel: 'TechInsight AI logo'),
+          const SizedBox(width: AppSpace.sm),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Made by TechInsight AI', style: AppText.body.copyWith(color: AppColors.text)),
+              Text('Your data stays on this phone.', style: AppText.small),
+            ]),
+          ),
         ]),
-      );
+        const SizedBox(height: AppSpace.md),
+        Text('© 2026 Kaviraj P R and TechInsight AI. All rights reserved.', style: AppText.small),
+      ]),
+    );
+  }
 }
 
 /// Saves (or shares) a backup file and says how it went. Used by Settings and the Home nudge.
