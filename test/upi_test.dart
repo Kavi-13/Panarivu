@@ -46,6 +46,11 @@ void main() {
       const raw = 'upi://pay?pa=shop@icici&pn=Big%20Shop&mc=5812&tr=SHOPREF';
       expect(qrTextForImage(UpiPayee.fromQr(raw)!, amountPaise: 25000), '$raw&am=250.00');
     });
+    test('a zero or broken am= is replaced, not repeated', () {
+      expect(qrTextForImage(UpiPayee.fromQr('upi://pay?pa=ab@ybl&AM=0.00&pn=A')!, amountPaise: 15000), 'upi://pay?pa=ab@ybl&pn=A&am=150.00');
+      expect(qrTextForImage(UpiPayee.fromQr('upi://pay?pa=ab@ybl&am=1,500')!, amountPaise: 100), 'upi://pay?pa=ab@ybl&am=1.00');
+      expect(qrTextForImage(UpiPayee.fromQr('upi://pay?pa=ab@ybl&mam=5')!, amountPaise: 100), 'upi://pay?pa=ab@ybl&mam=5&am=1.00');
+    });
     test('a blank am= is replaced, not repeated', () {
       expect(qrTextForImage(UpiPayee.fromQr('upi://pay?pa=ab@ybl&am=&pn=A')!, amountPaise: 100), 'upi://pay?pa=ab@ybl&pn=A&am=1.00');
       expect(qrTextForImage(UpiPayee.fromQr('upi://pay?pa=ab@ybl&am=')!, amountPaise: 100), 'upi://pay?pa=ab@ybl&am=1.00');

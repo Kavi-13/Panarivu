@@ -218,11 +218,12 @@ class PayController extends ChangeNotifier {
       try {
         _image = await images.create(qrTextForImage(p, amountPaise: total));
         await upi.shareQr(_image!, package: pkg);
-      } on UpiLaunchError catch (e) {
+      } catch (e) {
+        // The UPI app was never opened: undo the pending save.
         await _dropImage();
         await app.removeEntries(saved);
         _ids = const [];
-        _back(e.message);
+        _back(e is UpiLaunchError ? e.message : 'Could not make the payment QR. Nothing was saved.');
         return;
       }
       stage = PayStage.ask;

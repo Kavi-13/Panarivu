@@ -47,8 +47,10 @@ class DeviceBackupFiles implements BackupFiles {
       ));
       return r.status != ShareResultStatus.dismissed;
     } finally {
-      // The receiving app has its own copy by now; don't leave the data in cache.
-      Future<void>.delayed(const Duration(minutes: 5), () => file.delete().catchError((_) => file));
+      // share_plus copied it before the sheet opened, and the receiving app has its own
+      // copy by now: don't leave the data in cache (share_plus's copy is swept at start).
+      await file.delete().catchError((_) => file);
+      CacheDirs.sweep(names: const [CacheDirs.sharePlus], olderThan: const Duration(minutes: 5));
     }
   }
 

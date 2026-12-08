@@ -39,7 +39,7 @@ Future<void> main() async {
   // notification's day on openDay — so wait for the first frame, where AppShell subscribes.
   // Neither blocks the first frame.
   // Cache holds only short-lived copies (payment QR images, outgoing backups); clear leftovers.
-  CacheDirs.sweep();
+  CacheDirs.sweep().catchError((Object _) {});
   loading.then((_) => backup.init()).catchError((Object e) => debugPrint('Backup init failed: $e'));
   loading
       .then((_) => WidgetsBinding.instance.endOfFrame)

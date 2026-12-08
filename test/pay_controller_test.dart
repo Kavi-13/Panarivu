@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:budget_tracker/controllers/app_controller.dart';
 import 'package:budget_tracker/controllers/pay_controller.dart';
 import 'package:budget_tracker/controllers/quick_entry_controller.dart' show PersonRef;
@@ -143,6 +145,19 @@ void main() {
     expect(images.files, isEmpty);
   });
 
+  test('the QR image cannot be made: nothing is left pending', () async {
+    final broken = PayController(app, upi, _BrokenImages());
+    await broken.loadApps();
+    broken.scanned(_qr);
+    broken.setAmount('50');
+    broken.setCategory('Food & groceries');
+    await broken.pay();
+    expect(broken.stage, PayStage.details);
+    expect(broken.message, contains('Nothing was saved'));
+    expect(today(), isEmpty);
+    expect(upi.shared, isEmpty);
+  });
+
   test('no UPI app that takes a QR image: nothing is saved', () async {
     final none = PayController(app, FakeUpiLauncher(installed: const []), images);
     await none.loadApps();
@@ -277,4 +292,9 @@ void main() {
     expect(b, greaterThan(a));
     expect(dayKey(DateTime(2026, 11, 24)), nov(24));
   });
+}
+
+class _BrokenImages extends FakeQrImages {
+  @override
+  Future<String> create(String text) async => throw const FileSystemException('No space left on device');
 }

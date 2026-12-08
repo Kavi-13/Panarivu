@@ -21,19 +21,29 @@ abstract class QrImages {
   Future<void> sweep();
 }
 
-/// Cache sub-folders this app writes. Both hold only short-lived copies.
+/// Cache sub-folders that hold short-lived copies of files handed to other apps.
 class CacheDirs {
   static const upiQr = 'upi_qr';
   static const backupShare = 'backup_share';
 
+  /// share_plus copies every shared file here first (the backup included).
+  static const sharePlus = 'share_plus';
+
+  static const all = [upiQr, backupShare, sharePlus];
+
   static Future<Directory> of(String name) async => Directory(p.join((await getTemporaryDirectory()).path, name));
 
-  /// Empties [names] (left over when the app was closed mid-share). Never throws.
-  static Future<void> sweep([List<String> names = const [upiQr, backupShare]]) async {
+  /// Deletes files in [names] older than [olderThan] (left over when the app was closed
+  /// mid-share; a younger file may still be being read by the other app). Never throws.
+  static Future<void> sweep({List<String> names = all, Duration olderThan = const Duration(minutes: 10)}) async {
+    final cutoff = DateTime.now().subtract(olderThan);
     for (final n in names) {
       try {
         final d = await of(n);
-        if (await d.exists()) await d.delete(recursive: true);
+        if (!await d.exists()) continue;
+        await for (final f in d.list(recursive: true)) {
+          if (f is File && (await f.lastModified()).isBefore(cutoff)) await f.delete();
+        }
       } catch (_) {
         // cache cleanup is best effort; Android also clears cache when storage is low
       }
@@ -61,7 +71,7 @@ class CacheQrImages implements QrImages {
   }
 
   @override
-  Future<void> sweep() => CacheDirs.sweep(const [CacheDirs.upiQr]);
+  Future<void> sweep() => CacheDirs.sweep(names: const [CacheDirs.upiQr], olderThan: Duration.zero);
 }
 
 /// For tests: keeps the texts in memory.

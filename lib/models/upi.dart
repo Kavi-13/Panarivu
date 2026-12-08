@@ -94,8 +94,10 @@ String qrTextForImage(UpiPayee payee, {required int amountPaise}) {
     return 'upi://pay?${_query({'pa': payee.vpa, 'pn': payee.name, 'am': _rupees(amountPaise), 'cu': 'INR'})}';
   }
   if (payee.isSigned || payee.fixedAmountPaise != null) return raw;
-  // a blank "am=" in the QR is replaced, not duplicated
-  final base = raw.replaceAllMapped(RegExp(r'([?&])am=(&|$)', caseSensitive: false), (m) => m[1]!).replaceAll(RegExp(r'[?&]$'), '');
+  // a blank, zero or broken "am=" in the QR is replaced, never sent twice
+  final base = raw
+      .replaceAllMapped(RegExp(r'([?&])am=[^&]*(&|$)', caseSensitive: false), (m) => m[1]!)
+      .replaceAll(RegExp(r'[?&]$'), '');
   return '$base${base.contains('?') ? '&' : '?'}am=${_rupees(amountPaise)}';
 }
 
