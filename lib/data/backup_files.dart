@@ -4,8 +4,9 @@ import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
+
+import 'qr_images.dart' show CacheDirs;
 
 /// Moves backup files in and out of the phone. Controllers use this interface;
 /// [DeviceBackupFiles] is the real one, [FakeBackupFiles] is for tests.
@@ -34,13 +35,15 @@ class DeviceBackupFiles implements BackupFiles {
 
   @override
   Future<bool> share(String fileName, String json) async {
-    final dir = await getTemporaryDirectory();
+    // Its own cache folder (never next to the data); emptied again at app start.
+    final dir = await CacheDirs.of(CacheDirs.backupShare);
+    await dir.create(recursive: true);
     final file = File(p.join(dir.path, fileName));
     await file.writeAsString(json, flush: true);
     try {
       final r = await SharePlus.instance.share(ShareParams(
         files: [XFile(file.path, mimeType: 'application/json')],
-        subject: 'Budget Tracker backup',
+        subject: 'Panarivu backup',
       ));
       return r.status != ShareResultStatus.dismissed;
     } finally {

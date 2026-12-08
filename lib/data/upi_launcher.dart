@@ -18,12 +18,17 @@ class UpiLaunchError implements Exception {
   String toString() => message;
 }
 
-/// Opens a UPI app with a `upi://pay` link and returns its raw reply.
+/// Hands a payment QR image to a UPI app.
+///
+/// UPI apps refuse `upi://pay` links opened by other apps ("UPI risk policy"), but
+/// they read a QR image shared to them, as from the gallery. A share gives no result
+/// back, so the user always says whether the payment went through.
 abstract class UpiLauncher {
+  /// UPI apps that can take a shared QR image.
   Future<List<UpiApp>> apps();
 
-  /// Null when the app sent nothing back (user pressed back, or app gives no result).
-  Future<String?> pay(Uri uri, {String? package});
+  /// Shares the PNG at [path] (in `cache/upi_qr/`) to [package].
+  Future<void> shareQr(String path, {required String package});
 }
 
 /// Android implementation (MainActivity.kt, channel `budget_tracker/upi`).
@@ -43,30 +48,30 @@ class DeviceUpiLauncher implements UpiLauncher {
   }
 
   @override
-  Future<String?> pay(Uri uri, {String? package}) async {
+  Future<void> shareQr(String path, {required String package}) async {
     try {
-      return await _ch.invokeMethod<String>('pay', {'uri': uri.toString(), 'package': package});
+      await _ch.invokeMethod<void>('shareQr', {'path': path, 'package': package});
     } on PlatformException catch (e) {
-      throw UpiLaunchError(e.code == 'no_app' ? 'No UPI app found on this phone.' : (e.message ?? 'Could not open the UPI app.'));
+      throw UpiLaunchError(e.code == 'no_app' ? 'That UPI app is not on this phone any more.' : (e.message ?? 'Could not open the UPI app.'));
     } on MissingPluginException {
       throw const UpiLaunchError('Payments work only on an Android phone.');
     }
   }
 }
 
-/// For tests and screenshots: replies with [reply] and records what was asked.
+/// For tests and screenshots: records what was shared; [error] makes the share fail.
 class FakeUpiLauncher implements UpiLauncher {
-  String? reply;
+  String? error;
   List<UpiApp> installed;
-  final List<Uri> calls = [];
-  FakeUpiLauncher({this.reply, this.installed = const [UpiApp(UpiApp.paytmPackage, 'Paytm'), UpiApp('com.phonepe.app', 'PhonePe')]});
+  final List<({String path, String package})> shared = [];
+  FakeUpiLauncher({this.error, this.installed = const [UpiApp(UpiApp.paytmPackage, 'Paytm'), UpiApp('com.phonepe.app', 'PhonePe')]});
 
   @override
   Future<List<UpiApp>> apps() async => installed;
 
   @override
-  Future<String?> pay(Uri uri, {String? package}) async {
-    calls.add(uri);
-    return reply;
+  Future<void> shareQr(String path, {required String package}) async {
+    if (error != null) throw UpiLaunchError(error!);
+    shared.add((path: path, package: package));
   }
 }

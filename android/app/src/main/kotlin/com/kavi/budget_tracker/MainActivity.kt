@@ -1,24 +1,25 @@
 package com.kavi.budget_tracker
 
 import android.content.ActivityNotFoundException
+import android.content.ClipData
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
 
 // FlutterFragmentActivity: local_auth's fingerprint prompt needs a FragmentActivity.
 class MainActivity : FlutterFragmentActivity() {
-    private var payResult: MethodChannel.Result? = null
-
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "budget_tracker/upi").setMethodCallHandler { call, result ->
             when (call.method) {
                 "apps" -> result.success(upiApps())
-                "pay" -> pay(call.argument<String>("uri"), call.argument<String>("package"), result)
+                "shareQr" -> shareQr(call.argument<String>("path"), call.argument<String>("package"), result)
                 else -> result.notImplemented()
             }
         }
@@ -45,48 +46,47 @@ class MainActivity : FlutterFragmentActivity() {
         return false
     }
 
-    /** UPI apps installed on the phone (needs the <queries> entry in the manifest on Android 11+). */
+    /**
+     * UPI apps that can take a shared QR image: handlers of upi://pay that also accept
+     * an image/png share (needs both <queries> entries in the manifest on Android 11+).
+     */
     private fun upiApps(): List<Map<String, String>> {
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("upi://pay"))
-        val found = if (Build.VERSION.SDK_INT >= 33) {
-            packageManager.queryIntentActivities(intent, PackageManager.ResolveInfoFlags.of(0))
-        } else {
-            @Suppress("DEPRECATION") packageManager.queryIntentActivities(intent, 0)
-        }
-        return found
+        val upi = handlers(Intent(Intent.ACTION_VIEW, Uri.parse("upi://pay")))
+        val images = handlers(Intent(Intent.ACTION_SEND).setType("image/png")).map { it.activityInfo.packageName }.toSet()
+        return upi
+            .filter { it.activityInfo.packageName in images }
             .map { mapOf("package" to it.activityInfo.packageName, "name" to it.loadLabel(packageManager).toString()) }
             .distinctBy { it["package"] }
     }
 
-    /** Opens the UPI app; replies with its "response" text, or null when it sent none. */
-    private fun pay(uri: String?, pkg: String?, result: MethodChannel.Result) {
-        if (uri == null || !uri.startsWith("upi://pay")) {
-            result.error("bad_uri", "Not a UPI payment link", null); return
+    private fun handlers(intent: Intent) = if (Build.VERSION.SDK_INT >= 33) {
+        packageManager.queryIntentActivities(intent, PackageManager.ResolveInfoFlags.of(0))
+    } else {
+        @Suppress("DEPRECATION") packageManager.queryIntentActivities(intent, 0)
+    }
+
+    /** Shares the QR PNG at [path] (must be in cache/upi_qr/) to the UPI app [pkg], read-only. */
+    private fun shareQr(path: String?, pkg: String?, result: MethodChannel.Result) {
+        val dir = File(cacheDir, "upi_qr").canonicalFile
+        val file = path?.let { File(it).canonicalFile }
+        if (file == null || file.parentFile != dir || !file.isFile) {
+            result.error("bad_file", "QR image not found", null); return
         }
-        if (payResult != null) {
-            result.error("busy", "A payment is already open", null); return
+        if (pkg.isNullOrEmpty()) {
+            result.error("no_app", "No UPI app chosen", null); return
         }
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(uri))
-        if (!pkg.isNullOrEmpty()) intent.setPackage(pkg)
+        val uri = FileProvider.getUriForFile(this, "$packageName.qrfiles", file)
+        val intent = Intent(Intent.ACTION_SEND)
+            .setType("image/png")
+            .putExtra(Intent.EXTRA_STREAM, uri)
+            .setPackage(pkg)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        intent.clipData = ClipData.newRawUri("Payment QR", uri)
         try {
-            payResult = result
-            @Suppress("DEPRECATION") startActivityForResult(intent, REQ_PAY)
+            startActivity(intent)
+            result.success(null)
         } catch (e: ActivityNotFoundException) {
-            payResult = null
-            result.error("no_app", "No UPI app found", null)
+            result.error("no_app", "UPI app not found", null)
         }
-    }
-
-    @Deprecated("Activity result API; fine for a single request code")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != REQ_PAY) return
-        val r = payResult ?: return
-        payResult = null
-        r.success(data?.getStringExtra("response") ?: data?.getStringExtra("Status")?.let { "Status=$it" })
-    }
-
-    private companion object {
-        const val REQ_PAY = 4242
     }
 }

@@ -27,6 +27,7 @@ import 'package:budget_tracker/views/remind_view.dart';
 import 'package:budget_tracker/data/whatsapp_launcher.dart';
 import 'package:budget_tracker/controllers/pay_controller.dart';
 import 'package:budget_tracker/controllers/quick_entry_controller.dart' show PersonRef;
+import 'package:budget_tracker/data/qr_images.dart';
 import 'package:budget_tracker/data/upi_launcher.dart';
 import 'package:budget_tracker/views/widgets/link_field.dart';
 import 'package:flutter/services.dart';
@@ -413,7 +414,7 @@ void main() {
     }
 
     Future<PayController> details(WidgetTester tester, BuildContext ctx, FakeUpiLauncher upi) async {
-      openPay(ctx, upi: upi, scanner: false);
+      openPay(ctx, upi: upi, images: FakeQrImages(), scanner: false);
       await tester.pumpAndSettle();
       final c = tester.element(find.byType(PayView)).read<PayController>();
       await tester.runAsync(c.loadApps);
@@ -435,7 +436,7 @@ void main() {
 
     testWidgets('light pick payee', (tester) async {
       final (_, ctx) = await start(tester);
-      openPay(ctx, upi: FakeUpiLauncher(), scanner: false);
+      openPay(ctx, upi: FakeUpiLauncher(), images: FakeQrImages(), scanner: false);
       await tester.pumpAndSettle();
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/light_11b_pay_pick.png'));
     });
@@ -448,8 +449,11 @@ void main() {
 
     testWidgets('light paid', (tester) async {
       final (_, ctx) = await start(tester);
-      final c = await details(tester, ctx, FakeUpiLauncher(reply: 'Status=SUCCESS&ApprovalRefNo=634829104472'));
-      await tester.runAsync(() => c.pay(package: UpiApp.paytmPackage));
+      final c = await details(tester, ctx, FakeUpiLauncher());
+      await tester.runAsync(() async {
+        await c.pay();
+        await c.answer(true);
+      });
       await tester.pumpAndSettle();
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/light_11d_paid.png'));
     });

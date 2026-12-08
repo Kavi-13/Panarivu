@@ -7,6 +7,7 @@ import '../controllers/link_options.dart';
 import '../controllers/pay_controller.dart';
 import '../core/format.dart';
 import '../core/theme.dart';
+import '../data/qr_images.dart';
 import '../data/upi_launcher.dart';
 import '../models/entry.dart';
 import '../models/upi.dart';
@@ -15,15 +16,15 @@ import 'widgets/common.dart';
 import 'widgets/link_field.dart';
 import 'widgets/split_editor.dart';
 
-/// Opens Pay & log. [upi] is swappable for tests and screenshots.
-Future<void> openPay(BuildContext context, {UpiLauncher? upi, bool scanner = true}) async {
+/// Opens Pay & log. [upi] and [images] are swappable for tests and screenshots.
+Future<void> openPay(BuildContext context, {UpiLauncher? upi, QrImages? images, bool scanner = true}) async {
   final app = context.read<AppController>();
   // Payments are saved on today: load this month so the flow can find them again.
   await app.showMonthOf(app.today);
   if (!context.mounted) return;
   await Navigator.of(context).push(MaterialPageRoute(
     builder: (_) => ChangeNotifierProvider(
-      create: (_) => PayController(app, upi ?? DeviceUpiLauncher())..loadApps(),
+      create: (_) => PayController(app, upi ?? DeviceUpiLauncher(), images ?? CacheQrImages())..loadApps(),
       child: PayView(scanner: scanner),
     ),
   ));
@@ -208,7 +209,7 @@ class _Details extends StatelessWidget {
     final p = c.payee!;
     final cat = c.category;
     final budget = cat == null ? null : app.summary.budgetOf(cat);
-    final paytm = c.paytm;
+    final upiApp = c.defaultApp;
     final problem = c.problem;
     final msg = c.message;
     if (msg != null) {
@@ -271,13 +272,18 @@ class _Details extends StatelessWidget {
         ),
         const SizedBox(height: AppSpace.lg),
         FilledButton(
-          onPressed: problem == null ? () => c.pay(package: paytm?.package) : null,
+          onPressed: problem == null ? () => c.pay() : null,
           style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(54)),
-          child: Text(problem ?? 'Pay ${inr(c.amount ?? 0)} with ${paytm?.name ?? 'UPI app'}'),
+          child: Text(problem ?? 'Pay ${inr(c.amount ?? 0)} with ${upiApp?.name ?? 'UPI app'}'),
         ),
         const SizedBox(height: AppSpace.sm),
         Row(children: [
-          Expanded(child: Text('Opens ${paytm?.name ?? 'your UPI app'}. Come back after paying.', style: AppText.small)),
+          Expanded(
+              child: Text(
+                  c.typeAmountInApp
+                      ? 'Opens ${upiApp?.name ?? 'your UPI app'} with the shop’s QR. Type ${inr(c.amount ?? 0)} there, pay, then come back.'
+                      : 'Opens ${upiApp?.name ?? 'your UPI app'} with a payment QR. Pay there, then come back.',
+                  style: AppText.small)),
           TextButton(onPressed: problem == null ? () => _otherApp(context, c) : null, child: const Text('Other UPI app')),
         ]),
       ]),
@@ -367,7 +373,7 @@ class _Paid extends StatelessWidget {
   }
 }
 
-// ---------- 4 · no clear answer ----------
+// ---------- 4 · did it go through? ----------
 
 class _Ask extends StatelessWidget {
   const _Ask();
@@ -383,7 +389,7 @@ class _Ask extends StatelessWidget {
           const SizedBox(height: AppSpace.md),
           Text('Did the payment go through?', textAlign: TextAlign.center, style: AppText.cardTitle.copyWith(fontSize: 22)),
           const SizedBox(height: AppSpace.sm),
-          Text('${c.payee?.name ?? 'The UPI app'} didn’t give a clear answer for ${inr(c.amount ?? 0)}. Check the UPI app or your bank SMS.',
+          Text('${inr(c.amount ?? 0)} to ${c.payee?.name ?? 'the payee'}. The UPI app doesn’t tell us the result, so check it there or in your bank SMS.',
               textAlign: TextAlign.center, style: AppText.body),
           const SizedBox(height: AppSpace.xl),
           FilledButton(onPressed: on ? () => c.answer(true) : null, style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(54)), child: const Text('Yes, it was paid')),
