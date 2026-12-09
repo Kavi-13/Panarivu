@@ -15,7 +15,6 @@ import 'widgets/settle_sheet.dart';
 import 'widgets/amount_field.dart';
 import 'widgets/collapsible_section.dart';
 import 'widgets/common.dart';
-import 'widgets/contact_pick.dart';
 import 'widgets/link_field.dart';
 
 /// Opens the quick-entry sheet for [day], first switching to that day's month
@@ -491,15 +490,6 @@ class _NoteFieldState extends State<_NoteField> {
   }
 }
 
-/// Picks a phone contact as this row's person (existing person if the name matches).
-/// Returns true when one was picked.
-Future<bool> _pickContact(BuildContext context, QuickEntryController c, EntrySection s, int i) async {
-  final p = await pickContactPerson(context);
-  if (p == null) return false;
-  c.setPerson(s, i, p);
-  return true;
-}
-
 /// The row's link field: the section's master list, or a person.
 class _RowLink extends StatelessWidget {
   final EntrySection section;
@@ -529,16 +519,9 @@ class _RowLink extends StatelessWidget {
       onSelected: (o) => c.setPerson(
         s,
         i,
-        PersonRef(id: o.id, name: o.title, phone: o.id == null ? null : c.app.personById(o.id)?.phone),
+        PersonRef(id: o.id, name: o.title, phone: o.phone ?? (o.id == null ? null : c.app.personById(o.id)?.phone)),
       ),
       onClear: () => c.clearPerson(s, i),
-      actions: [
-        LinkAction(
-          icon: Icons.contacts_outlined,
-          label: 'Pick from contacts',
-          run: () => _pickContact(context, c, s, i),
-        ),
-      ],
     );
   }
 }

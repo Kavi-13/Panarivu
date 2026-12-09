@@ -9,7 +9,6 @@ import '../../core/format.dart';
 import '../../core/theme.dart';
 import 'amount_field.dart';
 import 'common.dart';
-import 'contact_pick.dart';
 import 'link_field.dart';
 
 /// Who shares a payment: Equal or Custom, one row per person, "+ Add person".
@@ -75,22 +74,9 @@ class SplitEditor extends StatelessWidget {
         value: null,
         hint: 'Add person',
         onSelected: (o) {
-          draft.add(PersonRef(id: o.id, name: o.title, phone: o.id == null ? null : app.personById(o.id)?.phone));
+          draft.add(PersonRef(id: o.id, name: o.title, phone: o.phone ?? (o.id == null ? null : app.personById(o.id)?.phone)));
           onChanged();
         },
-        actions: [
-          LinkAction(
-            icon: Icons.contacts_outlined,
-            label: 'Pick from contacts',
-            run: () async {
-              final p = await pickContactPerson(context);
-              if (p == null) return false;
-              draft.add(p);
-              onChanged();
-              return true;
-            },
-          ),
-        ],
       ),
       const SizedBox(height: AppSpace.md),
       Container(

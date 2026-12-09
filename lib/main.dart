@@ -4,11 +4,13 @@ import 'package:provider/provider.dart';
 import 'app.dart';
 import 'controllers/app_controller.dart';
 import 'controllers/backup_controller.dart';
+import 'controllers/contacts_controller.dart';
 import 'controllers/lock_controller.dart';
 import 'controllers/nav_controller.dart';
 import 'controllers/reminder_controller.dart';
 import 'data/backup_files.dart';
 import 'data/biometric_auth.dart';
+import 'data/contacts_source.dart';
 import 'data/local_notification_scheduler.dart';
 import 'data/qr_images.dart';
 import 'data/upi_launcher.dart';
@@ -33,6 +35,7 @@ Future<void> main() async {
       ChangeNotifierProvider.value(value: reminders),
       ChangeNotifierProvider.value(value: lock),
       ChangeNotifierProvider.value(value: backup),
+      ChangeNotifierProvider(create: (_) => ContactsController(DeviceContactsSource())),
     ],
     child: const BudgetApp(),
   ));
