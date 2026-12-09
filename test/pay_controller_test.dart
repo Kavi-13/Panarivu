@@ -97,6 +97,40 @@ void main() {
     expect(app.pendingPayments, isEmpty);
   });
 
+  test('an app that refuses shared images gets the QR through the gallery; answering deletes both', () async {
+    upi.installed = const [UpiApp(UpiApp.paytmPackage, 'Paytm', takesImage: false), UpiApp('com.google.android.apps.nbu.paisa.user', 'GPay')];
+    await pay.loadApps();
+    expect(pay.defaultApp?.package, UpiApp.paytmPackage, reason: 'Paytm stays the default even without image share');
+    expect(pay.viaGallery, isTrue);
+    await fillDinner(split: false);
+    await pay.pay();
+    expect(upi.shared, isEmpty);
+    expect(upi.galleried.single.package, UpiApp.paytmPackage);
+    expect(upi.gallery, hasLength(1));
+    await pay.answer(true);
+    expect(upi.gallery, isEmpty, reason: 'gallery copy removed once answered');
+    expect(images.files, isEmpty);
+  });
+
+  test('the app picked is remembered and becomes the default', () async {
+    await fillDinner(split: false);
+    await pay.pay(package: 'com.phonepe.app');
+    expect(upi.preferredPackage, 'com.phonepe.app');
+    final again = PayController(app, upi, images);
+    await again.loadApps();
+    expect(again.defaultApp?.package, 'com.phonepe.app');
+  });
+
+  test('closing without answering also removes the gallery copy', () async {
+    upi.installed = const [UpiApp(UpiApp.paytmPackage, 'Paytm', takesImage: false)];
+    await pay.loadApps();
+    await fillDinner(split: false);
+    await pay.pay();
+    pay.dispose();
+    await Future<void>.delayed(Duration.zero);
+    expect(upi.gallery, isEmpty);
+  });
+
   test('another UPI app can be chosen', () async {
     await fillDinner(split: false);
     await pay.pay(package: 'com.phonepe.app');

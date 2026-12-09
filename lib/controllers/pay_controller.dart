@@ -81,6 +81,8 @@ class PayController extends ChangeNotifier {
   List<UpiApp> apps = const [];
   String? message; // last error or notice, shown once
   String? _image; // QR image of the open payment, in cache/upi_qr/
+  String? _gallery; // its copy in Pictures/Panarivu, for apps that scan from the gallery
+  String? _preferred; // UPI app picked last time
   List<int> _ids = const []; // entries saved for the open payment
   bool busy = false;
 
@@ -88,8 +90,11 @@ class PayController extends ChangeNotifier {
   bool get amountFixed => payee?.fixedAmountPaise != null;
   UpiApp? get paytm => apps.where((a) => a.isPaytm).firstOrNull;
 
-  /// The app Pay opens: Paytm if installed, else the first UPI app.
-  UpiApp? get defaultApp => paytm ?? apps.firstOrNull;
+  /// The app Pay opens: the one picked last time, else Paytm, else the first UPI app.
+  UpiApp? get defaultApp => apps.where((a) => a.package == _preferred).firstOrNull ?? paytm ?? apps.firstOrNull;
+
+  /// The QR reaches [defaultApp] through the gallery (the app refuses shared images).
+  bool get viaGallery => defaultApp?.takesImage == false;
 
   /// The UPI app asks for the amount (a shop's signed QR can't be changed).
   bool get typeAmountInApp => payee != null && amountTypedInUpiApp(payee!);
@@ -102,7 +107,9 @@ class PayController extends ChangeNotifier {
   int get savedTotal => saved.fold(0, (a, e) => a + e.amountPaise);
 
   Future<void> loadApps() async {
-    apps = await upi.apps();
+    final r = await Future.wait([upi.apps(), upi.preferred()]);
+    apps = r[0] as List<UpiApp>;
+    _preferred = r[1] as String?;
     notifyListeners();
   }
 
@@ -217,7 +224,16 @@ class PayController extends ChangeNotifier {
       _ids = [for (final e in app.entriesWithRef(ref)) e.id!];
       try {
         _image = await images.create(qrTextForImage(p, amountPaise: total));
-        await upi.shareQr(_image!, package: pkg);
+        final app = apps.where((a) => a.package == pkg).firstOrNull;
+        if (app?.takesImage == false) {
+          _gallery = await upi.galleryQr(_image!, package: pkg);
+        } else {
+          await upi.shareQr(_image!, package: pkg);
+        }
+        if (pkg != _preferred) {
+          _preferred = pkg;
+          await upi.setPreferred(pkg).catchError((_) {});
+        }
       } catch (e) {
         // The UPI app was never opened: undo the pending save.
         await _dropImage();
@@ -237,10 +253,13 @@ class PayController extends ChangeNotifier {
     }
   }
 
+  /// Deletes the QR image from the cache and, if it was put there, from the gallery.
   Future<void> _dropImage() async {
-    final img = _image;
+    final img = _image, gal = _gallery;
     _image = null;
+    _gallery = null;
     if (img != null) await images.delete(img).catchError((_) {});
+    if (gal != null) await upi.deleteGalleryQr(gal).catchError((_) {});
   }
 
   void _back(String msg) {

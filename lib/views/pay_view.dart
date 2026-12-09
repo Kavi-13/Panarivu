@@ -192,11 +192,23 @@ class _Details extends StatelessWidget {
     if (apps.isEmpty) return c.pay();
     final pkg = await showModalBottomSheet<String>(
       context: context,
+      isScrollControlled: true,
       builder: (ctx) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
+        child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
           const ListTile(title: Text('Pay with')),
-          for (final a in apps) ListTile(leading: const Icon(Icons.account_balance_wallet_outlined), title: Text(a.name), onTap: () => Navigator.pop(ctx, a.package)),
-        ]),
+          for (final a in apps)
+            ListTile(
+              leading: const Icon(Icons.account_balance_wallet_outlined),
+              title: Text(a.name),
+              subtitle: Text(a.takesImage ? 'QR opens straight in the app' : 'Opens the app: Scan → Gallery → newest QR'),
+              trailing: a.package == c.defaultApp?.package ? Icon(Icons.check, color: AppColors.accent) : null,
+              onTap: () => Navigator.pop(ctx, a.package),
+            ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            child: Text('The app you pick is remembered for next time.', style: AppText.small),
+          ),
+        ])),
       ),
     );
     if (pkg != null) await c.pay(package: pkg);
@@ -280,9 +292,13 @@ class _Details extends StatelessWidget {
         Row(children: [
           Expanded(
               child: Text(
-                  c.typeAmountInApp
-                      ? 'Opens ${upiApp?.name ?? 'your UPI app'} with the shop’s QR. Type ${inr(c.amount ?? 0)} there, pay, then come back.'
-                      : 'Opens ${upiApp?.name ?? 'your UPI app'} with a payment QR. Pay there, then come back.',
+                  [
+                    c.viaGallery
+                        ? 'Opens ${upiApp?.name ?? 'your UPI app'}: tap Scan → Gallery → the newest QR.'
+                        : 'Opens ${upiApp?.name ?? 'your UPI app'} with a payment QR.',
+                    if (c.typeAmountInApp) 'Type ${inr(c.amount ?? 0)} there (shop QR).',
+                    'Pay, then come back.',
+                  ].join(' '),
                   style: AppText.small)),
           TextButton(onPressed: problem == null ? () => _otherApp(context, c) : null, child: const Text('Other UPI app')),
         ]),

@@ -11,6 +11,7 @@ import 'data/backup_files.dart';
 import 'data/biometric_auth.dart';
 import 'data/local_notification_scheduler.dart';
 import 'data/qr_images.dart';
+import 'data/upi_launcher.dart';
 import 'data/secure_store.dart';
 import 'data/sqflite_repository.dart';
 
@@ -40,6 +41,7 @@ Future<void> main() async {
   // Neither blocks the first frame.
   // Cache holds only short-lived copies (payment QR images, outgoing backups); clear leftovers.
   CacheDirs.sweep().catchError((Object _) {});
+  DeviceUpiLauncher().sweepGallery();
   loading.then((_) => backup.init()).catchError((Object e) => debugPrint('Backup init failed: $e'));
   loading
       .then((_) => WidgetsBinding.instance.endOfFrame)
