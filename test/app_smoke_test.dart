@@ -2,7 +2,9 @@ import 'package:budget_tracker/app.dart';
 import 'package:budget_tracker/controllers/app_controller.dart';
 import 'package:budget_tracker/controllers/nav_controller.dart';
 import 'package:budget_tracker/data/memory_repository.dart';
+import 'package:budget_tracker/core/format.dart';
 import 'package:budget_tracker/data/repository.dart';
+import 'package:budget_tracker/models/entry.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -112,7 +114,18 @@ void main() {
     await tester.tap(find.text('Ravi Kumar'));
     await tester.pumpAndSettle();
     expect(find.text('History'), findsOneWidget);
-    expect(find.text('Add WhatsApp number to remind'), findsOneWidget);
+    expect(find.text('Add number'), findsOneWidget);
+
+    // Got paid: full balance prefilled, saved today, Ravi settled.
+    await tester.tap(find.text('Got paid'));
+    await tester.pumpAndSettle();
+    expect(find.text('Ravi paid you'), findsOneWidget);
+    await tester.tap(find.textContaining('Save · Today'));
+    await tester.pumpAndSettle();
+    expect(app.ledger.of(app.people.single.id)!.owesYou, 0);
+    expect(find.text('Got paid'), findsNothing);
+    await app.saveEntries([Entry(kind: EntryKind.lent, amountPaise: 150000, day: dayKey(app.today), personId: app.people.single.id)], const []);
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Back'));
     await tester.pumpAndSettle();
 

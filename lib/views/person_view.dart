@@ -9,6 +9,7 @@ import '../models/entry.dart';
 import 'remind_view.dart';
 import 'widgets/common.dart';
 import 'widgets/contact_pick.dart';
+import 'widgets/settle_sheet.dart';
 
 /// One person: balance, WhatsApp number, reminder and every entry with them.
 class PersonView extends StatelessWidget {
@@ -58,12 +59,33 @@ class PersonView extends StatelessWidget {
             ]),
           ),
           if (owes > 0)
+            Row(children: [
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed: () => showSettleSheet(context, p, theyPay: true),
+                  style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+                  icon: const Icon(Icons.call_received),
+                  label: const Text('Got paid'),
+                ),
+              ),
+              const SizedBox(width: AppSpace.sm),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: number == null
+                      ? () => showPersonEditor(context, person: p)
+                      : () => openRemind(context, preselect: [id]),
+                  style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+                  icon: Icon(number == null ? Icons.phone_outlined : Icons.send_outlined),
+                  label: Text(number == null ? 'Add number' : 'Remind'),
+                ),
+              ),
+            ]),
+          if (youOwe > 0)
             FilledButton.icon(
-              onPressed: number == null
-                  ? () => showPersonEditor(context, person: p)
-                  : () => openRemind(context, preselect: [id]),
-              icon: Icon(number == null ? Icons.phone_outlined : Icons.send_outlined),
-              label: Text(number == null ? 'Add WhatsApp number to remind' : 'Remind on WhatsApp'),
+              onPressed: () => showSettleSheet(context, p, theyPay: false),
+              style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+              icon: const Icon(Icons.call_made),
+              label: Text('I paid ${p.name.trim().split(RegExp(r'\s+')).first}'),
             ),
           AppCard(
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [

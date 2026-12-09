@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../core/format.dart';
 import '../models/categories.dart';
 import '../models/entry.dart';
+import '../models/settlement.dart';
 import 'app_controller.dart';
 
 /// The five collapsible sections of the quick-entry sheet.
@@ -65,6 +66,11 @@ class DraftRow {
 
   /// Optional detail: "Breakfast", "Amma's Jio". Saved trimmed.
   String note;
+
+  /// For a repayment / paid-back row over the open balance: what the extra is.
+  ExtraIs? extraIs;
+  int? earlierDay;
+  String earlierNote = '';
   DraftRow({required this.kind, this.category, this.person, this.amountText = '', this.note = ''});
 
   int? get amount => parsePaise(amountText);
@@ -193,6 +199,33 @@ class QuickEntryController extends ChangeNotifier {
     return id == null ? const [] : app.noteSuggestionsFor(personId: id, limit: 4);
   }
 
+  /// Repayment / paid-back rows paying more than the person's open balance, which
+  /// need an answer ("what is the extra?") before saving. A new person has nothing open.
+  List<({EntrySection section, int index, int open, int extra, String firstName, bool theyPay})> get overpaidRows => [
+        for (final s in EntrySection.values)
+          for (final (i, r) in rows[s]!.indexed)
+            if ((r.kind == EntryKind.repayment || r.kind == EntryKind.paidBack) && r.person != null && r.amount != null)
+              if (Settlement.extra(openPaise: _open(r), amountPaise: r.amount!) case final x when x > 0)
+                (
+                  section: s,
+                  index: i,
+                  open: _open(r),
+                  extra: x,
+                  firstName: r.person!.name.trim().split(RegExp(r'\s+')).first,
+                  theyPay: r.kind == EntryKind.repayment,
+                ),
+      ];
+
+  int _open(DraftRow r) => (r.kind == EntryKind.repayment ? openReceivable(r.person) : openPayable(r.person)) ?? 0;
+
+  /// The answer to "what is the extra?" for a row (see [overpaidRows]).
+  void setExtra(EntrySection s, int i, ExtraIs choice, {int? earlierDay, String earlierNote = ''}) {
+    final r = rows[s]![i];
+    r.extraIs = choice;
+    r.earlierDay = earlierDay;
+    r.earlierNote = earlierNote;
+  }
+
   /// Updates the row's amount; the field keeps its own text controller, so the cursor stays put.
   void setAmount(EntrySection s, int i, String text) {
     rows[s]![i].amountText = text;
@@ -287,14 +320,27 @@ class QuickEntryController extends ChangeNotifier {
     final entries = <Entry>[
       for (final s in EntrySection.values)
         for (final r in _filled(s))
-          Entry(
-            kind: r.kind,
-            amountPaise: r.amount!,
-            day: k,
-            category: r.kind.needsCategory ? r.category : null,
-            personId: r.kind.needsPerson ? personIdFor(r.person!) : null,
-            note: r.note.trim(),
-          ),
+          if (r.extraIs != null && r.person != null && Settlement.extra(openPaise: _open(r), amountPaise: r.amount!) > 0)
+            ...Settlement.entries(
+              theyPay: r.kind == EntryKind.repayment,
+              personId: personIdFor(r.person!),
+              amountPaise: r.amount!,
+              openPaise: _open(r),
+              day: k,
+              note: r.note,
+              extraIs: r.extraIs,
+              earlierDay: r.earlierDay,
+              earlierNote: r.earlierNote,
+            )
+          else
+            Entry(
+              kind: r.kind,
+              amountPaise: r.amount!,
+              day: k,
+              category: r.kind.needsCategory ? r.category : null,
+              personId: r.kind.needsPerson ? personIdFor(r.person!) : null,
+              note: r.note.trim(),
+            ),
     ];
     saving = true;
     notifyListeners();

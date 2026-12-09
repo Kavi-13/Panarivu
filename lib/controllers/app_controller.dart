@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../core/format.dart';
 import '../data/repository.dart';
+import '../models/settlement.dart';
 import '../models/notes.dart';
 import '../models/bulk_split.dart';
 import '../models/categories.dart';
@@ -305,6 +306,33 @@ class AppController extends ChangeNotifier {
   PersonBalance? get oldestOwing => ledger.balances
       .where((b) => b.owesYou > 0 && b.openSinceDay != null)
       .fold<PersonBalance?>(null, (best, b) => best == null || b.openSinceDay! < best.openSinceDay! ? b : best);
+
+  /// "Got paid" / "I paid" on a person (see [Settlement.entries]).
+  Future<void> settle({
+    required int personId,
+    required bool theyPay,
+    required int amountPaise,
+    required DateTime on,
+    String note = '',
+    ExtraIs? extraIs,
+    DateTime? earlierOn,
+    String earlierNote = '',
+  }) {
+    final b = ledger.of(personId);
+    final open = (theyPay ? b?.owesYou : b?.youOwe) ?? 0;
+    final entries = Settlement.entries(
+      theyPay: theyPay,
+      personId: personId,
+      amountPaise: amountPaise,
+      openPaise: open,
+      day: dayKey(on),
+      note: note,
+      extraIs: extraIs,
+      earlierDay: earlierOn == null ? null : dayKey(earlierOn),
+      earlierNote: earlierNote,
+    );
+    return saveEntries(entries, const []);
+  }
 
   Future<void> saveEntries(List<Entry> entries, List<Person> newPeople) async {
     await repo.saveEntries(entries, newPeople: newPeople);

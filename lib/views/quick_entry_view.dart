@@ -11,6 +11,7 @@ import '../models/categories.dart';
 import '../models/entry.dart';
 import 'bulk_entry_view.dart';
 import 'expense_sheet.dart';
+import 'widgets/settle_sheet.dart';
 import 'widgets/amount_field.dart';
 import 'widgets/collapsible_section.dart';
 import 'widgets/common.dart';
@@ -64,6 +65,13 @@ class _SheetBody extends StatelessWidget {
   }
 
   Future<void> _save(BuildContext context, QuickEntryController c) async {
+    // A repayment over the open balance: ask what the extra is before saving.
+    for (final o in c.overpaidRows) {
+      final r = c.rows[o.section]![o.index];
+      final a = await askExtra(context, name: r.person!.name, open: o.open, extra: o.extra, theyPay: o.theyPay, payDay: c.day);
+      if (a == null || !context.mounted) return;
+      c.setExtra(o.section, o.index, a.choice, earlierDay: a.earlierOn == null ? null : dayKey(a.earlierOn!), earlierNote: a.earlierNote);
+    }
     final int? n;
     try {
       n = await c.save();
