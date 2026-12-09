@@ -461,7 +461,7 @@ class _NoteFieldState extends State<_NoteField> {
         decoration: InputDecoration(
           isDense: true,
           counterText: '',
-          hintText: 'Note (optional) · e.g. Breakfast, Amma’s Jio',
+          hintText: 'Note (optional), e.g. Breakfast',
           prefixIcon: Icon(Icons.notes, size: 18, color: AppColors.muted),
           prefixIconConstraints: const BoxConstraints(minWidth: 40, minHeight: 40),
         ),
