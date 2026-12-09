@@ -62,7 +62,10 @@ class DraftRow {
   String? category;
   PersonRef? person;
   String amountText;
-  DraftRow({required this.kind, this.category, this.person, this.amountText = ''});
+
+  /// Optional detail: "Breakfast", "Amma's Jio". Saved trimmed.
+  String note;
+  DraftRow({required this.kind, this.category, this.person, this.amountText = '', this.note = ''});
 
   int? get amount => parsePaise(amountText);
   bool get isBlank => amountText.trim().isEmpty && person == null;
@@ -180,6 +183,16 @@ class QuickEntryController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// The row's note; the field keeps its own text controller. No rebuild needed.
+  void setNote(EntrySection s, int i, String text) => rows[s]![i].note = text;
+
+  /// Notes used before with this row's category (or person), for one-tap chips.
+  List<String> noteSuggestions(DraftRow r) {
+    if (r.kind.needsCategory) return r.category == null ? const [] : app.noteSuggestionsFor(category: r.category, limit: 4);
+    final id = r.person?.id;
+    return id == null ? const [] : app.noteSuggestionsFor(personId: id, limit: 4);
+  }
+
   /// Updates the row's amount; the field keeps its own text controller, so the cursor stays put.
   void setAmount(EntrySection s, int i, String text) {
     rows[s]![i].amountText = text;
@@ -280,6 +293,7 @@ class QuickEntryController extends ChangeNotifier {
             day: k,
             category: r.kind.needsCategory ? r.category : null,
             personId: r.kind.needsPerson ? personIdFor(r.person!) : null,
+            note: r.note.trim(),
           ),
     ];
     saving = true;

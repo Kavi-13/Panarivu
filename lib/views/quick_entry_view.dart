@@ -236,7 +236,12 @@ class _SavedCard extends StatelessWidget {
         const SizedBox(width: AppSpace.md),
         Expanded(
           child: Row(children: [
-            Flexible(child: Text(c.savedLabel(e).isEmpty ? e.kind.label : c.savedLabel(e), style: AppText.body.copyWith(color: AppColors.text), overflow: TextOverflow.ellipsis)),
+            Flexible(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(c.savedLabel(e).isEmpty ? e.kind.label : c.savedLabel(e), style: AppText.body.copyWith(color: AppColors.text), overflow: TextOverflow.ellipsis),
+                if (e.note.trim().isNotEmpty) Text(e.note.trim(), style: AppText.small, maxLines: 1, overflow: TextOverflow.ellipsis),
+              ]),
+            ),
             if (e.kind == EntryKind.repayment || e.kind == EntryKind.paidBack) ...[const SizedBox(width: AppSpace.xs), Tag(e.kind.label, color: e.kind.color)],
             if (e.isBulk) ...[const SizedBox(width: AppSpace.xs), Tag('Monthly', color: AppColors.accent)],
             if (e.pending) ...[const SizedBox(width: AppSpace.xs), Tag('Pending', color: AppColors.warn)],
@@ -377,6 +382,8 @@ class _RowEditor extends StatelessWidget {
             onPressed: () => c.removeRow(s, i),
           ),
         ),
+        const SizedBox(height: AppSpace.xs),
+        _NoteField(section: s, index: i),
         if (error != null)
           Padding(
             padding: const EdgeInsets.only(top: AppSpace.xs, left: AppSpace.xs),
@@ -398,6 +405,81 @@ class _RowEditor extends StatelessWidget {
             ),
           ),
       ]);
+  }
+}
+
+/// The row's optional note, with one-tap chips of notes used before with the same
+/// category or person (shown while the note is empty).
+class _NoteField extends StatefulWidget {
+  final EntrySection section;
+  final int index;
+  const _NoteField({required this.section, required this.index});
+
+  @override
+  State<_NoteField> createState() => _NoteFieldState();
+}
+
+class _NoteFieldState extends State<_NoteField> {
+  late final TextEditingController _text;
+
+  @override
+  void initState() {
+    super.initState();
+    final c = context.read<QuickEntryController>();
+    _text = TextEditingController(text: c.rows[widget.section]![widget.index].note);
+  }
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  void _set(QuickEntryController c, String v) {
+    c.setNote(widget.section, widget.index, v);
+    setState(() {}); // chips show only while empty
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.watch<QuickEntryController>();
+    final row = c.rows[widget.section]![widget.index];
+    if (row.note != _text.text) _text.text = row.note; // cleared after save
+    final chips = _text.text.trim().isEmpty ? c.noteSuggestions(row) : const <String>[];
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      TextField(
+        controller: _text,
+        textCapitalization: TextCapitalization.sentences,
+        maxLength: 80,
+        decoration: InputDecoration(
+          isDense: true,
+          counterText: '',
+          hintText: 'Note (optional) · e.g. Breakfast, Amma’s Jio',
+          prefixIcon: Icon(Icons.notes, size: 18, color: AppColors.muted),
+          prefixIconConstraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+        ),
+        onChanged: (v) => _set(c, v),
+      ),
+      if (chips.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(top: AppSpace.xs),
+          child: Wrap(spacing: AppSpace.xs, runSpacing: 0, children: [
+            for (final n in chips)
+              ActionChip(
+                label: Text(n),
+                tooltip: 'Note: $n',
+                visualDensity: VisualDensity.compact,
+                backgroundColor: AppColors.surfaceHigh,
+                side: BorderSide(color: AppColors.outline),
+                labelStyle: AppText.small.copyWith(color: AppColors.text),
+                onPressed: () {
+                  _text.text = n;
+                  _set(c, n);
+                },
+              ),
+          ]),
+        ),
+    ]);
   }
 }
 

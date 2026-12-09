@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../core/format.dart';
 import '../data/repository.dart';
+import '../models/notes.dart';
 import '../models/bulk_split.dart';
 import '../models/categories.dart';
 import '../models/entry.dart';
@@ -505,6 +506,17 @@ class AppController extends ChangeNotifier {
 
   /// Entries loaded for the last 14 months (for "recently used" ordering in link fields).
   List<Entry> get loadedEntries => _trendEntries;
+
+  /// Notes used before with [category] (or [personId]), most used first: one tap
+  /// for "Breakfast" under Food & groceries, "Amma's Jio" under Mobile recharge.
+  List<String> noteSuggestionsFor({String? category, int? personId, int limit = 5}) {
+    final seen = <int>{};
+    final all = [
+      for (final e in [..._trendEntries, ..._ledgerEntries])
+        if (e.id == null || seen.add(e.id!)) e,
+    ];
+    return noteSuggestions(all, category: category, personId: personId, limit: limit);
+  }
 
   List<BudgetCategory> mastersOf(MasterType t) => masters.where((c) => c.type == t).toList();
   List<BudgetCategory> activeMastersOf(MasterType t) => masters.where((c) => c.type == t && !c.archived).toList();
