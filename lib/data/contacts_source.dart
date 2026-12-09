@@ -19,6 +19,9 @@ abstract class ContactsSource {
 
   /// Every contact with at least one number (first number only).
   Future<List<PhoneContact>> all();
+
+  /// The app's settings page, for when the user said "don't ask again".
+  Future<void> openSettings();
 }
 
 class DeviceContactsSource implements ContactsSource {
@@ -46,6 +49,17 @@ class DeviceContactsSource implements ContactsSource {
   }
 
   @override
+  Future<void> openSettings() async {
+    try {
+      await FlutterContacts.permissions.openSettings();
+    } on PlatformException {
+      // nothing to open
+    } on MissingPluginException {
+      // tests
+    }
+  }
+
+  @override
   Future<List<PhoneContact>> all() async {
     final list = await FlutterContacts.getAll(properties: {ContactProperty.phone});
     return [
@@ -61,8 +75,11 @@ class DeviceContactsSource implements ContactsSource {
 class FakeContactsSource implements ContactsSource {
   bool allowed;
   final List<PhoneContact> contacts;
-  int requests = 0;
+  int requests = 0, loads = 0, settingsOpened = 0;
   FakeContactsSource(this.contacts, {this.allowed = true});
+
+  @override
+  Future<void> openSettings() async => settingsOpened++;
 
   @override
   Future<bool> granted() async => allowed;
@@ -74,5 +91,8 @@ class FakeContactsSource implements ContactsSource {
   }
 
   @override
-  Future<List<PhoneContact>> all() async => allowed ? contacts : throw StateError('no permission');
+  Future<List<PhoneContact>> all() async {
+    loads++;
+    return allowed ? contacts : throw StateError('no permission');
+  }
 }

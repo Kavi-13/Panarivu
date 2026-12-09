@@ -465,8 +465,9 @@ void main() {
       final people = await repo.people();
       expect(people.map((p) => p.name), ['Asha', 'Ravi Kumar']);
       final asha = app.ledger.balances.firstWhere((b) => b.person.name == 'Asha');
-      expect(asha.owesYou, rs(300));
-      expect(asha.youOwe, rs(200));
+      // Lent 300 and borrowed 200 net to Asha owing 100.
+      expect(asha.owesYou, rs(100));
+      expect(asha.youOwe, 0);
     });
 
     test('repayment against an existing person reduces owesYou', () async {

@@ -185,7 +185,13 @@ class _LinkSearchSheetState extends State<_LinkSearchSheet> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _contacts(context, listen: false)?.ensureLoaded();
     });
+    // Back from the settings page (contacts allowed there): load without a re-open.
+    _life = AppLifecycleListener(onResume: () {
+      if (mounted) _contacts(context, listen: false)?.ensureLoaded();
+    });
   }
+
+  late final AppLifecycleListener _life;
 
   /// A contact becomes the existing person with that number (or name), else a new
   /// person saved with the entry. The rest of the address book is never stored.
@@ -201,6 +207,7 @@ class _LinkSearchSheetState extends State<_LinkSearchSheet> {
 
   @override
   void dispose() {
+    _life.dispose();
     _query.dispose();
     super.dispose();
   }
@@ -368,8 +375,10 @@ class _LinkSearchSheetState extends State<_LinkSearchSheet> {
                 if (contacts != null && contacts.status == ContactsStatus.denied)
                   ListTile(
                     leading: Icon(Icons.contacts_outlined, color: AppColors.accent),
-                    title: Text('Allow contacts to search them here', style: AppText.rowLabel.copyWith(color: AppColors.accent)),
-                    subtitle: Text('Only the person you pick is saved', style: AppText.label),
+                    title: Text(contacts.refused ? 'Contacts are off · open settings to allow' : 'Allow contacts to search them here',
+                        style: AppText.rowLabel.copyWith(color: AppColors.accent)),
+                    subtitle: Text(contacts.refused ? 'Permissions → Contacts → Allow, then come back' : 'Only the person you pick is saved',
+                        style: AppText.label),
                     onTap: _busy ? null : contacts.allow,
                   ),
                 if (contacts != null && contacts.status == ContactsStatus.loading)

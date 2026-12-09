@@ -77,14 +77,27 @@ void main() {
       lent(200, 3, 2),
       e(EntryKind.expense, 999, n(1), person: 1), // not a ledger kind
     ]);
-    expect(l.totalOwedToYou, rs(1700));
-    expect(l.totalYouOwe, rs(5000));
-    expect(l.peopleOwingYou, 2);
+    // Lending Asha ₹200 while owing her ₹5000 nets to owing ₹4800.
+    expect(l.totalOwedToYou, rs(1500));
+    expect(l.totalYouOwe, rs(4800));
+    expect(l.peopleOwingYou, 1);
     expect(l.peopleYouOwe, 1);
     expect(l.balances.map((b) => b.person.name).toList(), ['Asha', 'Ravi', 'Nobody']);
     expect(l.of(3)!.net, 0);
     expect(l.of(null), isNull);
     expect(l.of(42), isNull);
+  });
+
+  test('one person is never on both sides; lent/borrowed net each other', () {
+    final a = Ledger.from([ravi], [lent(1000, 1), e(EntryKind.borrowed, 300, n(2), person: 1)]).of(1)!;
+    expect((a.owesYou, a.youOwe), (rs(700), 0));
+    final b = Ledger.from([ravi], [e(EntryKind.borrowed, 300, n(1), person: 1), lent(1000, 2)]).of(1)!;
+    expect((b.owesYou, b.youOwe), (rs(700), 0));
+    // Backdated payment before the loan, and same-day "earlier loan": both settle.
+    final c = Ledger.from([ravi], [repay(1000, 1), lent(1000, 5)]).of(1)!;
+    expect((c.owesYou, c.youOwe), (0, 0));
+    final d = Ledger.from([ravi], [repay(1000, 3), lent(1000, 3)]).of(1)!;
+    expect((d.owesYou, d.youOwe), (0, 0));
   });
 
   test('overpaid repayment nets into a payable (never negative)', () {

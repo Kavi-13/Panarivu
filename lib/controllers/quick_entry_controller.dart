@@ -216,7 +216,35 @@ class QuickEntryController extends ChangeNotifier {
                 ),
       ];
 
-  int _open(DraftRow r) => (r.kind == EntryKind.repayment ? openReceivable(r.person) : openPayable(r.person)) ?? 0;
+  /// What is still open for [r]'s person *at that row*: the saved balance, plus
+  /// loans in earlier draft rows, minus repayments earlier rows already used up.
+  /// So two "Got paid ₹50" rows against a ₹50 due flag the second as extra.
+  int _open(DraftRow r) {
+    final rec = <String, int>{}, pay = <String, int>{};
+    for (final s in EntrySection.values) {
+      for (final x in rows[s]!) {
+        final p = x.person, amt = x.amount;
+        if (p == null || amt == null) continue;
+        final key = p.id != null ? '#${p.id}' : p.name.trim().toLowerCase();
+        final r0 = rec[key] ??= openReceivable(p) ?? 0;
+        final p0 = pay[key] ??= openPayable(p) ?? 0;
+        if (identical(x, r)) return x.kind == EntryKind.repayment ? r0 : p0;
+        switch (x.kind) {
+          case EntryKind.lent:
+            rec[key] = r0 + amt;
+          case EntryKind.borrowed:
+            pay[key] = p0 + amt;
+          case EntryKind.repayment:
+            rec[key] = amt < r0 ? r0 - amt : 0;
+          case EntryKind.paidBack:
+            pay[key] = amt < p0 ? p0 - amt : 0;
+          default:
+            break;
+        }
+      }
+    }
+    return (r.kind == EntryKind.repayment ? openReceivable(r.person) : openPayable(r.person)) ?? 0;
+  }
 
   /// The answer to "what is the extra?" for a row (see [overpaidRows]).
   void setExtra(EntrySection s, int i, ExtraIs choice, {int? earlierDay, String earlierNote = ''}) {

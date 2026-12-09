@@ -35,14 +35,25 @@ class DueStatement {
     for (final e in mine) {
       switch (e.kind) {
         case EntryKind.lent:
-          if (rec <= 0) items = [];
-          rec += e.amountPaise;
-          items.add(DueItem(e.day, e.amountPaise, e.note));
+          // Same netting as Ledger: lending first pays down what you owe them.
+          final net = e.amountPaise < pay ? e.amountPaise : pay;
+          pay -= net;
+          if (e.amountPaise > net) {
+            if (rec <= 0) items = [];
+            rec += e.amountPaise - net;
+            items.add(DueItem(e.day, e.amountPaise - net, e.note));
+          }
         case EntryKind.repayment:
           rec -= e.amountPaise;
           items.add(DueItem(e.day, e.amountPaise, e.note, paid: true));
         case EntryKind.borrowed:
-          pay += e.amountPaise;
+          // Borrowing from someone who owes you first cancels what they owe.
+          final net = e.amountPaise < rec ? e.amountPaise : rec;
+          if (net > 0) {
+            rec -= net;
+            items.add(DueItem(e.day, net, 'Set off against what you borrowed', paid: true));
+          }
+          pay += e.amountPaise - net;
         case EntryKind.paidBack:
           pay -= e.amountPaise;
         default:

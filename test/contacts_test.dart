@@ -31,6 +31,31 @@ void main() {
       expect(src.requests, 1);
     });
 
+    test('after a refusal, Allow opens settings; coming back with it on loads', () async {
+      final src = FakeContactsSource(_book, allowed: false);
+      final c = ContactsController(src);
+      await Future.wait([c.allow(), c.allow()]);
+      expect(src.requests, 1, reason: 'a double tap asks once');
+      expect((c.status, c.refused), (ContactsStatus.denied, true));
+      await c.allow();
+      expect((src.requests, src.settingsOpened), (1, 1));
+      src.allowed = true; // turned on in settings
+      await c.ensureLoaded();
+      expect((c.status, c.refused), (ContactsStatus.ready, false));
+    });
+
+    test('a list older than five minutes reloads quietly', () async {
+      var now = DateTime(2026, 12, 1, 10);
+      final src = FakeContactsSource(_book);
+      final c = ContactsController.withClock(src, () => now);
+      await c.ensureLoaded();
+      await c.ensureLoaded();
+      expect(src.loads, 1);
+      now = now.add(const Duration(minutes: 6));
+      await c.ensureLoaded();
+      expect((src.loads, c.status), (2, ContactsStatus.ready));
+    });
+
     test('search: name prefix first, then word, then number digits; people left out', () async {
       final c = ContactsController(FakeContactsSource(_book));
       await c.ensureLoaded();

@@ -59,10 +59,12 @@ class Settlement {
         // payment first: the caller treats the first entry's day as the day logged
         return [
           payment(amountPaise),
-          Entry(kind: loan, amountPaise: x, day: d, personId: personId, note: earlierNote.trim().isEmpty ? 'Given earlier' : earlierNote.trim()),
+          Entry(kind: loan, amountPaise: x, day: d, personId: personId, note: earlierNote.trim().isEmpty ? (theyPay ? autoLentNote : autoBorrowedNote) : earlierNote.trim()),
         ];
     }
   }
+
+  static const autoLentNote = 'Given earlier', autoBorrowedNote = 'Borrowed earlier';
 
   /// "Cash · Dinner share": how it was paid, then the note.
   static String noteWith(String method, String note) =>

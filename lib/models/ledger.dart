@@ -26,14 +26,26 @@ class Ledger {
       for (final e in sorted.where((e) => e.personId == p.id)) {
         switch (e.kind) {
           case EntryKind.lent:
-            if (rec <= 0) since = e.day;
-            rec += e.amountPaise;
+            // Lending to someone you owe first pays down what you owe them.
+            final net = e.amountPaise < pay ? e.amountPaise : pay;
+            pay -= net;
+            if (pay <= 0) paySince = null;
+            if (e.amountPaise > net) {
+              if (rec <= 0) since = e.day;
+              rec += e.amountPaise - net;
+            }
           case EntryKind.repayment:
             rec -= e.amountPaise;
             if (rec <= 0) since = null;
           case EntryKind.borrowed:
-            if (pay <= 0) paySince = e.day;
-            pay += e.amountPaise;
+            // Borrowing from someone who owes you first cancels what they owe.
+            final net = e.amountPaise < rec ? e.amountPaise : rec;
+            rec -= net;
+            if (rec <= 0) since = null;
+            if (e.amountPaise > net) {
+              if (pay <= 0) paySince = e.day;
+              pay += e.amountPaise - net;
+            }
           case EntryKind.paidBack:
             pay -= e.amountPaise;
             if (pay <= 0) paySince = null;
@@ -41,7 +53,8 @@ class Ledger {
             break;
         }
         // Net overpayments: a repayment beyond what they owed means you now owe
-        // them the excess, and vice versa. Balances never go negative.
+        // them the excess, and vice versa. Balances never go negative, and a person
+        // is never on both sides at once.
         if (rec < 0) {
           if (pay <= 0) paySince = e.day;
           pay -= rec;

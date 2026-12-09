@@ -81,5 +81,28 @@ void main() {
       expect(app.ledger.of(ravi)!.owesYou, 0);
       expect(app.entriesOn(n(2)).single.note, 'Given earlier · Cash');
     });
+
+    test('two repayment rows for one person: the second is judged after the first', () async {
+      final c = QuickEntryController(app, DateTime(2026, 11, 24));
+      c.setKind(EntrySection.income, 0, EntryKind.repayment);
+      c.setPerson(EntrySection.income, 0, PersonRef(id: ravi, name: 'Ravi Kumar'));
+      c.setAmount(EntrySection.income, 0, '50');
+      expect(c.overpaidRows, isEmpty, reason: '₹50 against ₹50 is exact');
+      c.addRow(EntrySection.income);
+      c.setKind(EntrySection.income, 1, EntryKind.repayment);
+      c.setPerson(EntrySection.income, 1, PersonRef(id: ravi, name: 'Ravi Kumar'));
+      c.setAmount(EntrySection.income, 1, '30');
+      final o = c.overpaidRows.single;
+      expect((o.index, o.open, o.extra), (1, 0, rs(30)));
+    });
+
+    test('backdated "got paid" before the loan still settles to zero', () async {
+      final loanDay = app.ledger.of(ravi)!.openSinceDay!;
+      final before = DateTime(2026, 11, 1);
+      expect(dayKey(before) < loanDay, isTrue);
+      await app.settle(personId: ravi, theyPay: true, amountPaise: rs(50), on: before);
+      final b = app.ledger.of(ravi)!;
+      expect((b.owesYou, b.youOwe), (0, 0));
+    });
   });
 }

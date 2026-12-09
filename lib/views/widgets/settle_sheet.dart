@@ -70,18 +70,19 @@ class _SettleSheetState extends State<_SettleSheet> {
   }
 
   Future<void> _save() async {
+    if (_busy) return; // a double tap must not save twice
     final app = context.read<AppController>();
     final paise = parsePaise(_amount);
     if (paise == null || paise <= 0) return toast(context, 'Enter an amount');
-    final open = _open;
-    final extra = Settlement.extra(openPaise: open, amountPaise: paise);
-    ExtraAnswer? answer;
-    if (extra > 0) {
-      answer = await askExtra(context, name: widget.person.name, open: open, extra: extra, theyPay: widget.theyPay, payDay: _on);
-      if (answer == null || !mounted) return;
-    }
     setState(() => _busy = true);
     try {
+      final open = _open;
+      final extra = Settlement.extra(openPaise: open, amountPaise: paise);
+      ExtraAnswer? answer;
+      if (extra > 0) {
+        answer = await askExtra(context, name: widget.person.name, open: open, extra: extra, theyPay: widget.theyPay, payDay: _on);
+        if (answer == null || !mounted) return;
+      }
       await app.settle(
         personId: widget.person.id!,
         theyPay: widget.theyPay,

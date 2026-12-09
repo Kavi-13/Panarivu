@@ -63,8 +63,11 @@ class MainActivity : FlutterFragmentActivity() {
     private fun upiApps(): List<Map<String, Any>> {
         val upi = handlers(Intent(Intent.ACTION_VIEW, Uri.parse("upi://pay")))
         val images = handlers(Intent(Intent.ACTION_SEND).setType("image/png")).map { it.activityInfo.packageName }.toSet()
+        // The gallery route (for apps that don't take a shared image) saves via
+        // MediaStore, which needs Android 10+. Below that, only image-taking apps work.
         return upi
             .distinctBy { it.activityInfo.packageName }
+            .filter { Build.VERSION.SDK_INT >= 29 || it.activityInfo.packageName in images }
             .map {
                 val pkg = it.activityInfo.packageName
                 mapOf("package" to pkg, "name" to it.loadLabel(packageManager).toString(), "takesImage" to (pkg in images))

@@ -36,6 +36,15 @@ void main() {
     expect(noteSuggestions(list, personId: 3), ['Dinner share']);
   });
 
+  test('settle-up notes are not offered for new loans', () {
+    final list = [
+      const Entry(kind: EntryKind.repayment, amountPaise: 100, day: 3, personId: 3, note: 'UPI · June'),
+      const Entry(kind: EntryKind.lent, amountPaise: 100, day: 2, personId: 3, note: 'Given earlier'),
+      const Entry(kind: EntryKind.lent, amountPaise: 100, day: 1, personId: 3, note: 'Petrol'),
+    ];
+    expect(noteSuggestions(list, personId: 3), ['Petrol']);
+  });
+
   test('quick entry saves the note and suggests it next time', () async {
     final repo = MemoryRepository();
     await repo.addCategory('Food & groceries', Need.need);

@@ -9,15 +9,35 @@ enum ContactsStatus { unknown, loading, ready, denied }
 /// only after permission was given; searched in memory; never stored.
 class ContactsController extends ChangeNotifier {
   final ContactsSource source;
-  ContactsController(this.source);
+  ContactsController(this.source) : _now = DateTime.now;
 
   ContactsStatus status = ContactsStatus.unknown;
-  List<PhoneContact> _all = const [];
 
-  /// Loads contacts if permission was already given; never asks.
+  /// The user was asked and said no: Android won't show the prompt again, so
+  /// the view offers the app's settings page instead.
+  bool refused = false;
+
+  /// Contacts change while the app stays open; older than this, reload quietly.
+  static const staleAfter = Duration(minutes: 5);
+
+  final DateTime Function() _now;
+  DateTime? _loadedAt;
+  bool _requesting = false;
+  List<_Indexed> _all = const [];
+
+  ContactsController.withClock(this.source, this._now);
+
+  /// Loads contacts if permission was already given; never asks. Also picks up
+  /// a permission given in settings, and refreshes a stale list in the background.
   Future<void> ensureLoaded() async {
-    if (status == ContactsStatus.ready || status == ContactsStatus.loading) return;
+    if (status == ContactsStatus.loading) return;
+    if (status == ContactsStatus.ready) {
+      final at = _loadedAt;
+      if (at != null && _now().difference(at) > staleAfter) await _load(quiet: true);
+      return;
+    }
     if (await source.granted()) {
+      refused = false;
       await _load();
     } else if (status == ContactsStatus.unknown) {
       status = ContactsStatus.denied;
@@ -25,21 +45,37 @@ class ContactsController extends ChangeNotifier {
     }
   }
 
-  /// "Allow contacts": asks once, then loads.
+  /// "Allow contacts": asks, then loads. After a refusal, opens the app's settings
+  /// (the system won't ask again); [ensureLoaded] notices when the user comes back.
   Future<void> allow() async {
-    if (await source.request()) {
-      await _load();
-    } else {
-      status = ContactsStatus.denied;
-      notifyListeners();
+    if (_requesting) return;
+    _requesting = true;
+    try {
+      if (refused) {
+        await source.openSettings();
+        return;
+      }
+      if (await source.request()) {
+        refused = false;
+        await _load();
+      } else {
+        refused = true;
+        status = ContactsStatus.denied;
+        notifyListeners();
+      }
+    } finally {
+      _requesting = false;
     }
   }
 
-  Future<void> _load() async {
-    status = ContactsStatus.loading;
-    notifyListeners();
+  Future<void> _load({bool quiet = false}) async {
+    if (!quiet) {
+      status = ContactsStatus.loading;
+      notifyListeners();
+    }
     try {
-      _all = await source.all();
+      _all = [for (final c in await source.all()) _Indexed(c)];
+      _loadedAt = _now();
       status = ContactsStatus.ready;
     } catch (_) {
       _all = const [];
@@ -64,27 +100,36 @@ class ContactsController extends ChangeNotifier {
     final byNumber = digits.length >= 3 && digits.length == q.replaceAll(RegExp(r'[\s+\-()]'), '').length;
     final known = {for (final p in people) if (p.phone != null && key(p.phone!).isNotEmpty) key(p.phone!)};
     final names = {for (final p in people) p.name.trim().toLowerCase()};
-    final hits = <(int, PhoneContact)>[];
+    final hits = <(int, _Indexed)>[];
     final seen = <String>{};
     for (final c in _all) {
-      final k = key(c.phone);
-      if (known.contains(k) || names.contains(c.name.toLowerCase()) || !seen.add(k)) continue;
-      final name = c.name.toLowerCase();
+      if (known.contains(c.key) || names.contains(c.lower) || !seen.add(c.key)) continue;
       final int rank;
-      if (name.startsWith(q)) {
+      if (c.lower.startsWith(q)) {
         rank = 0;
-      } else if (name.split(RegExp(r'\s+')).any((w) => w.startsWith(q))) {
+      } else if (c.words.any((w) => w.startsWith(q))) {
         rank = 1;
-      } else if (name.contains(q)) {
+      } else if (c.lower.contains(q)) {
         rank = 2;
-      } else if (byNumber && k.contains(digits)) {
+      } else if (byNumber && c.key.contains(digits)) {
         rank = 3;
       } else {
         continue;
       }
       hits.add((rank, c));
     }
-    hits.sort((a, b) => a.$1 != b.$1 ? a.$1.compareTo(b.$1) : a.$2.name.toLowerCase().compareTo(b.$2.name.toLowerCase()));
-    return [for (final h in hits.take(limit)) h.$2];
+    hits.sort((a, b) => a.$1 != b.$1 ? a.$1.compareTo(b.$1) : a.$2.lower.compareTo(b.$2.lower));
+    return [for (final h in hits.take(limit)) h.$2.contact];
   }
+}
+
+/// A contact with its search keys worked out once, at load, not on every keystroke.
+class _Indexed {
+  final PhoneContact contact;
+  final String lower, key;
+  final List<String> words;
+  _Indexed(this.contact)
+      : lower = contact.name.toLowerCase(),
+        key = ContactsController.key(contact.phone),
+        words = contact.name.toLowerCase().split(RegExp(r'\s+'));
 }
