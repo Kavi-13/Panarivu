@@ -1,0 +1,255 @@
+<!doctype html>
+<!--
+  Panarivu tri-fold brochure, A4 landscape, 2 pages (outside, inside), 3 panels each.
+  Copy source: .agents/product-marketing.md. Render with: python3 tool/marketing/render_brochure.py
+  Fold: page 1 = [inner flap | back cover | front cover], page 2 = [inside 1 | inside 2 | inside 3].
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Panarivu brochure</title>
+<style>
+  @font-face { font-family: Geist; src: url(../../../assets/fonts/Geist-Regular.ttf); font-weight: 400; }
+  @font-face { font-family: Geist; src: url(../../../assets/fonts/Geist-Medium.ttf); font-weight: 500; }
+  @font-face { font-family: Geist; src: url(../../../assets/fonts/Geist-SemiBold.ttf); font-weight: 600; }
+  @font-face { font-family: Geist; src: url(../../../assets/fonts/Geist-Bold.ttf); font-weight: 700; }
+  :root {
+    --navy: #1C498D; --blue: #298ED2; --cyan: #1BADD6; --sky: #7DD3FC;
+    --ink: #14181D; --soft: #3D4650; --muted: #5B6672; --line: #E1E8EE;
+    --bg: #F4F8FB; --income: #15803D; --expense: #B91C1C;
+  }
+  @page { size: A4 landscape; margin: 0; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: #fff; }
+  body { font-family: Geist, system-ui, sans-serif; color: var(--ink); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .sheet { width: 297mm; height: 210mm; display: grid; grid-template-columns: repeat(3, 99mm); page-break-after: always; overflow: hidden; }
+  .sheet:last-child { page-break-after: auto; }
+  .panel { position: relative; height: 210mm; padding: 11mm 9mm 9mm; overflow: hidden; display: flex; flex-direction: column; }
+  .dark { background: linear-gradient(160deg, #0A1E42 0%, #16508C 70%, #1E69AF 100%); color: #fff; }
+  .tint { background: var(--bg); }
+
+  .eyebrow { font-size: 7.5pt; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--blue); margin-bottom: 2.5mm; }
+  .dark .eyebrow { color: var(--sky); }
+  h1 { font-size: 25pt; line-height: 1.08; font-weight: 700; letter-spacing: -.01em; }
+  h2 { font-size: 15.5pt; line-height: 1.15; font-weight: 700; color: var(--navy); margin-bottom: 3mm; letter-spacing: -.005em; }
+  .dark h2 { color: #fff; }
+  h3 { font-size: 9.5pt; font-weight: 700; margin-bottom: .8mm; }
+  p, li { font-size: 8.6pt; line-height: 1.45; color: var(--soft); }
+  .dark p, .dark li { color: #DCE8F4; }
+  .accent { color: var(--sky); }
+  .small { font-size: 6.8pt; line-height: 1.4; color: var(--muted); }
+  .dark .small { color: #A9C4DF; }
+  ul.ticks { list-style: none; }
+  ul.ticks li { position: relative; padding-left: 5mm; margin-bottom: 1.6mm; }
+  ul.ticks li::before { content: ""; position: absolute; left: 0; top: 1.3mm; width: 2.4mm; height: 2.4mm; border-radius: 50%; background: var(--cyan); }
+  .spacer { flex: 1; }
+
+  /* phone mockup */
+  .phone { background: #0F172A; border-radius: 6mm; padding: 1.6mm; box-shadow: 0 3mm 7mm rgba(10, 30, 66, .28); }
+  .phone .screen { border-radius: 4.6mm; overflow: hidden; background: #fff; }
+  .phone img { display: block; width: 100%; }
+
+  /* front cover */
+  .cover-logo { width: 62mm; margin-bottom: 9mm; background: #fff; border-radius: 3mm; padding: 2mm 3mm; }
+  .cover .phone { width: 52mm; margin: 0 auto; transform: rotate(-3deg); }
+  .cover .phone .screen { height: 86mm; }
+  .cover-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 6mm; font-size: 7.5pt; color: #BFD6EC; }
+  .pill { border: .3mm solid rgba(255,255,255,.4); border-radius: 10mm; padding: 1mm 3mm; }
+
+  /* pain quotes */
+  .quote { background: #fff; border: .3mm solid var(--line); border-left: 1.2mm solid var(--cyan); border-radius: 2mm; padding: 3mm 3.5mm; margin-bottom: 3mm; }
+  .quote b { display: block; font-size: 9.6pt; line-height: 1.3; color: var(--ink); margin-bottom: 1.2mm; }
+  .quote p { font-size: 8pt; }
+  .research { font-size: 7pt; color: var(--muted); font-style: italic; }
+
+  /* back cover */
+  .qr { width: 34mm; height: 34mm; border: .6mm dashed var(--blue); border-radius: 3mm; display: grid; place-items: center; text-align: center; font-size: 7pt; color: var(--blue); background: #fff; }
+  .qr img { width: 30mm; height: 30mm; }
+  .cta { display: flex; gap: 4mm; align-items: center; margin: 1mm 0 6mm; }
+  .cta .big { font-size: 11pt; font-weight: 700; color: var(--navy); line-height: 1.25; }
+  .steps { counter-reset: s; margin-bottom: 5mm; }
+  .step { display: flex; gap: 3mm; margin-bottom: 2.6mm; }
+  .step::before { counter-increment: s; content: counter(s); flex: 0 0 6mm; height: 6mm; border-radius: 50%; background: var(--navy); color: #fff; font-weight: 700; font-size: 8.5pt; display: grid; place-items: center; }
+  .promise { background: var(--navy); color: #fff; border-radius: 3mm; padding: 4mm; margin-bottom: 5mm; }
+  .promise h3 { color: #fff; font-size: 10.5pt; margin-bottom: 1.5mm; }
+  .promise li { color: #DCE8F4; }
+  .promise ul.ticks li::before { background: var(--sky); }
+  .brandline { display: flex; align-items: center; gap: 2.5mm; margin-top: 3mm; }
+  .brandline img { width: 9mm; }
+
+  /* inside */
+  .usp { margin-bottom: 4mm; }
+  .shot-row { display: flex; gap: 4mm; align-items: flex-start; margin: 2mm 0 4mm; }
+  .shot-row .phone { flex: 0 0 34mm; }
+  .shot-row .phone .screen { height: 62mm; }
+  .note { font-size: 6.6pt; color: var(--muted); border-top: .3mm solid var(--line); padding-top: 1.5mm; margin-top: 2mm; }
+  .stat { display: flex; align-items: baseline; gap: 2mm; margin: 1mm 0 2mm; }
+  .stat .n { font-size: 22pt; font-weight: 700; color: var(--navy); line-height: 1; }
+  .stat .l { font-size: 8pt; color: var(--soft); }
+  .angles { display: grid; grid-template-columns: 1fr 1fr; gap: 2mm; margin: 2mm 0 4mm; }
+  .angle { background: #fff; border: .3mm solid var(--line); border-radius: 2mm; padding: 2mm 2.5mm; font-size: 7.6pt; color: var(--soft); line-height: 1.35; }
+  .angle b { display: block; color: var(--ink); font-size: 8.2pt; }
+
+  .psy { border-bottom: .3mm solid rgba(255,255,255,.18); padding: 2.2mm 0; }
+  .psy:last-of-type { border-bottom: 0; }
+  .psy h3 { color: #fff; font-size: 9pt; margin-bottom: .5mm; }
+  .psy h3 span { font-weight: 500; color: var(--sky); font-size: 7pt; margin-left: 1mm; }
+  .psy p { font-size: 7.9pt; line-height: 1.4; }
+</style>
+</head>
+<body>
+
+<!-- ================= OUTSIDE ================= -->
+<section class="sheet">
+
+  <!-- Panel 1: inner flap (first thing seen when the cover opens) -->
+  <div class="panel tint">
+    <div class="eyebrow">Sound familiar?</div>
+    <h2>Small UPI payments add up to a month you can't explain</h2>
+    <div class="quote">
+      <b>"Salary came on the 1st. By the 20th, where did it go?"</b>
+      <p>Tea ₹40. Delivery ₹180. Recharge ₹299. Each payment takes two seconds and none of them hurts, so none of them is remembered.</p>
+    </div>
+    <div class="quote">
+      <b>"I paid for everyone's dinner. I'll ask them later."</b>
+      <p>Later never comes, because asking a friend for ₹400 feels petty. The money quietly becomes a gift.</p>
+    </div>
+    <div class="quote">
+      <b>"Paytm had cashback this week. I paid with GPay out of habit."</b>
+      <p>Every UPI app runs its own offers, and the one you open by reflex may not have the deal.</p>
+    </div>
+    <div class="quote">
+      <b>"Expense apps want my SMS inbox."</b>
+      <p>SMS-based trackers need permission to read your messages, and bank alerts don't show cash, splits or money you lent.</p>
+    </div>
+    <div class="spacer"></div>
+    <p class="research">Researchers call this the "pain of paying": cash makes you feel each rupee leave, and tap-to-pay removes that feeling. (Prelec &amp; Loewenstein, 1998)</p>
+  </div>
+
+  <!-- Panel 2: back cover -->
+  <div class="panel">
+    <div class="eyebrow">Get started</div>
+    <h2>Get Panarivu on your Android phone</h2>
+    <div class="cta">
+      <div class="qr" id="qr">{{QR}}</div>
+      <div>
+        <div class="big">Scan to download</div>
+        <p>{{URL_TEXT}}</p>
+        <p class="small">Free · Android 7 and above</p>
+      </div>
+    </div>
+
+    <h3 style="color:var(--navy);margin-bottom:2.5mm">How it works</h3>
+    <div class="steps">
+      <div class="step"><p><b style="color:var(--ink)">Pay or add.</b> Pay from any UPI app inside Panarivu, or add the day's spends in one sheet at night.</p></div>
+      <div class="step"><p><b style="color:var(--ink)">Glance at Home.</b> See what's safe to spend per day and which days you missed.</p></div>
+      <div class="step"><p><b style="color:var(--ink)">Check Insights weekly.</b> Your mindset score, what changed, and what to act on first.</p></div>
+    </div>
+
+    <div class="promise">
+      <h3>Your money stays on your phone</h3>
+      <ul class="ticks">
+        <li>Entries are stored in a database on your phone, with no account to create.</li>
+        <li>Panarivu has no permission to read your SMS.</li>
+        <li>Lock it with a PIN or fingerprint and keep your own backup file.</li>
+      </ul>
+    </div>
+
+    <div class="spacer"></div>
+    <p class="small">Habit coaching only. Panarivu is not a SEBI-registered investment adviser and never recommends specific investments. Cashback and rewards are offered by the UPI apps; Panarivu helps you choose the app and does not show or apply offers. Screens show sample data.</p>
+    <div class="brandline">
+      <img src="../../../assets/brand/mark.png" alt="">
+      <p class="small"><b style="color:var(--ink)">Panarivu by TechInsight AI</b><br>techinsight-ai.com · © 2026 Kaviraj P R and TechInsight AI</p>
+    </div>
+  </div>
+
+  <!-- Panel 3: front cover -->
+  <div class="panel dark cover">
+    <img class="cover-logo" src="../../../assets/brand/logo_h.png" alt="Panarivu பணறிவு">
+    <h1>UPI made paying painless.<br><span class="accent">Panarivu makes it visible.</span></h1>
+    <p style="margin:4mm 0 7mm;font-size:9.5pt">The private money app for people who pay everything by UPI.</p>
+    <div class="spacer"></div>
+    <div class="phone"><div class="screen"><img src="../../screenshots/1-home.png" alt="Home screen"></div></div>
+    <div class="spacer"></div>
+    <div class="cover-foot"><span class="pill">Android · Free</span><span>by TechInsight AI</span></div>
+  </div>
+</section>
+
+<!-- ================= INSIDE ================= -->
+<section class="sheet">
+
+  <!-- Inside 1: pay + people -->
+  <div class="panel">
+    <div class="eyebrow">Pay &amp; log</div>
+    <h2>Pay from the app with the offer, and it's logged as you pay</h2>
+    <div class="shot-row">
+      <div class="phone"><div class="screen"><img src="../../screenshots/2-pay-any-upi-app.png" alt="Pay with any UPI app"></div></div>
+      <ul class="ticks">
+        <li>Paytm, Google Pay, PhonePe, BHIM: every UPI app on your phone is listed.</li>
+        <li>Pick the one with this week's cashback. Panarivu remembers it next time.</li>
+        <li>Split the bill on the spot. Friends' shares go to <i>Receivable</i>.</li>
+      </ul>
+    </div>
+    <div class="usp">
+      <div class="eyebrow">People</div>
+      <h3>Get your money back without the awkward conversation</h3>
+      <div class="shot-row">
+      <div class="phone"><div class="screen" style="height:50mm"><img src="../../screenshots/5-people.png" alt="People: who owes you"></div></div>
+      <ul class="ticks">
+        <li>See who owes you, how much, and since when.</li>
+        <li>A polite WhatsApp reminder with the full statement, written for you.</li>
+        <li>Tap <i>Got paid</i> with the date. Paid ₹100 on a ₹50 due? Panarivu asks: earlier loan, advance or typo?</li>
+        <li>Pick people straight from your phone contacts.</li>
+      </ul>
+      </div>
+    </div>
+    <div class="spacer"></div>
+    <p class="note">Offers are run by the UPI apps. Panarivu helps you choose the app.</p>
+  </div>
+
+  <!-- Inside 2: track + coach -->
+  <div class="panel tint">
+    <div class="eyebrow">Track</div>
+    <h2>See where every rupee went, from every angle</h2>
+    <div class="angles">
+      <div class="angle"><b>Safe to spend per day</b>for the rest of the month</div>
+      <div class="angle"><b>Missed days in red</b>on a daily calendar</div>
+      <div class="angle"><b>1, 3 or 6 months</b>income vs expense</div>
+      <div class="angle"><b>Needs vs Wants</b>against your own budgets</div>
+      <div class="angle"><b>Kept, not spent</b>investments counted as kept</div>
+      <div class="angle"><b>A note on any entry</b>"Breakfast", "Amma's recharge"</div>
+    </div>
+    <div class="eyebrow" style="margin-top:1mm">Money coach</div>
+    <div class="shot-row" style="margin-top:0">
+      <div class="phone"><div class="screen"><img src="../../screenshots/4-mindset-score.png" alt="Wealth mindset score"></div></div>
+      <div>
+        <div class="stat"><span class="n">0–100</span></div>
+        <h3>Wealth mindset score</h3>
+        <p>Built from 14 checks drawn from Morgan Housel, Naval, Buffett and Munger, Bogle, Taleb and behavioural finance.</p>
+        <p style="margin-top:1.5mm">Each check says what it found in your entries, why it matters and exactly how it was calculated.</p>
+      </div>
+    </div>
+    <div class="spacer"></div>
+    <p class="note">Loan repayments never count as income, so your numbers stay honest.</p>
+  </div>
+
+  <!-- Inside 3: psychology (proof) -->
+  <div class="panel dark">
+    <div class="eyebrow">The psychology inside</div>
+    <h2>Built on how people really behave with money</h2>
+    <div class="psy"><h3>Pain of paying <span>Prelec &amp; Loewenstein</span></h3><p>Tap-to-pay hides small spends. Pay &amp; log brings back the moment you notice.</p></div>
+    <div class="psy"><h3>Zeigarnik effect</h3><p>Unfinished tasks stay on the mind. Days you forgot to log show in red until you close them.</p></div>
+    <div class="psy"><h3>Goal-gradient effect</h3><p>People speed up near the finish line. The safe-to-spend bar shows how far the month has to go.</p></div>
+    <div class="psy"><h3>Default effect</h3><p>People stick with what's pre-selected. Panarivu remembers the UPI app with your best offer.</p></div>
+    <div class="psy"><h3>Mental accounting <span>Thaler</span></h3><p>Money feels different by its label. A per-day budget and Need / Want / Kept buckets use that for you.</p></div>
+    <div class="psy"><h3>Loss aversion &amp; the ostrich effect <span>Kahneman &amp; Tversky; Karlsson et al.</span></h3><p>People avoid checking their money when the news feels bad. Insights say "kept" and show numbers, never "bad" or "you should".</p></div>
+    <div class="psy"><h3>Wealth is what you don't see <span>Morgan Housel</span></h3><p>Money not spent is invisible, so <i>Kept</i> sits on Home right next to <i>Spent</i>.</p></div>
+    <div class="psy"><h3>Hedonic adaptation</h3><p>The joy of upgrades fades and wants creep up. <i>Wants drift</i> compares you with your own past months.</p></div>
+    <div class="psy"><h3>Behaviour = Motivation × Ability × Prompt <span>BJ Fogg</span></h3><p>A daily reminder at the time you pick, and one sheet a day to fill.</p></div>
+    <div class="spacer"></div>
+    <p class="small">These principles are used for one thing: helping you see your own money clearly. The app shows no ads.</p>
+  </div>
+</section>
+
+</body>
+</html>
