@@ -1,0 +1,189 @@
+# Builds Panarivu for Android.
+#
+#  - Pull request / push to main: analyze, test, build the APKs, attach them to the run.
+#  - Tag v1.2.3 (or "Run workflow" with "release" ticked): the same, then publish a
+#    GitHub Release with the signed APKs and their SHA-256 sums.
+#
+# Signing uses the same release key as local builds, so the APKs install over the
+# existing app. The key never enters the repo; it comes from these repository secrets:
+#   ANDROID_KEYSTORE_BASE64   base64 of the .jks file
+#   ANDROID_KEYSTORE_PASSWORD
+#   ANDROID_KEY_ALIAS
+#   ANDROID_KEY_PASSWORD
+# Without them, test builds fall back to the debug key (they will not update an
+# installed release) and a release is refused.
+name: Android
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      release:
+        description: 'Publish a GitHub Release for the version in pubspec.yaml'
+        type: boolean
+        default: false
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: '3.50.1'
+  JAVA_VERSION: '21'
+  # SHA-256 of the release signing certificate (public, safe to commit). A release
+  # signed with any other key would not install over the app, so it is refused.
+  RELEASE_CERT_SHA256: '7786bf0ecd3fe10bfa0a0744e2e10f71634228f13f576d19419cdab8336630c4'
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      is_release: ${{ steps.version.outputs.is_release }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Read version
+        id: version
+        run: |
+          version=$(grep -E '^version:' pubspec.yaml | sed -E 's/version:[[:space:]]*([^+]+).*/\1/')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          is_release=false
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            is_release=true
+            if [[ "${GITHUB_REF_NAME#v}" != "$version" ]]; then
+              echo "::error::Tag $GITHUB_REF_NAME does not match pubspec version $version"
+              exit 1
+            fi
+          elif [[ "${{ github.event_name }}" == "workflow_dispatch" && "${{ inputs.release }}" == "true" ]]; then
+            is_release=true
+          fi
+          echo "is_release=$is_release" >> "$GITHUB_OUTPUT"
+          echo "Version $version, release: $is_release"
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+          cache: gradle
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Set up release signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          IS_RELEASE: ${{ steps.version.outputs.is_release }}
+        run: |
+          if [[ -z "$KEYSTORE_BASE64" || -z "$KEYSTORE_PASSWORD" || -z "$KEY_ALIAS" || -z "$KEY_PASSWORD" ]]; then
+            if [[ "$IS_RELEASE" == "true" ]]; then
+              echo "::error::Release signing secrets are missing; refusing to publish a debug-signed release."
+              exit 1
+            fi
+            echo "::warning::No signing secrets: this build uses the debug key and will not update an installed release."
+            exit 0
+          fi
+          # Outside the checkout, so it can never be committed or uploaded.
+          keystore="$RUNNER_TEMP/release.jks"
+          echo "$KEYSTORE_BASE64" | base64 -d > "$keystore"
+          {
+            echo "storeFile=$keystore"
+            echo "storePassword=$KEYSTORE_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "keyPassword=$KEY_PASSWORD"
+          } > android/key.properties
+
+      - run: flutter pub get
+      - name: Build APKs
+        run: flutter build apk --release --split-per-abi --split-debug-info=build/debug-info
+
+      - name: Check signature, name and checksum the APKs
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          IS_RELEASE: ${{ steps.version.outputs.is_release }}
+        run: |
+          apksigner=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
+          mkdir -p dist
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            src="build/app/outputs/flutter-apk/app-$abi-release.apk"
+            cert=$("$apksigner" verify --print-certs "$src" | grep -m1 'SHA-256 digest' | awk '{print $NF}')
+            if [[ "$cert" != "$RELEASE_CERT_SHA256" ]]; then
+              if [[ "$IS_RELEASE" == "true" ]]; then
+                echo "::error::$abi APK is signed with $cert, not the release key"; exit 1
+              fi
+              suffix="-debugkey"
+            else
+              suffix=""
+            fi
+            cp "$src" "dist/Panarivu-$VERSION-$abi$suffix.apk"
+          done
+          (cd dist && sha256sum *.apk > SHA256SUMS.txt && cat SHA256SUMS.txt)
+
+      - name: Remove signing files
+        if: always()
+        run: rm -f android/key.properties "$RUNNER_TEMP/release.jks"
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Panarivu-${{ steps.version.outputs.version }}-apks
+          path: dist/
+          retention-days: 30
+          if-no-files-found: error
+      # Symbols to read crash stack traces from the obfuscated release build. Kept
+      # private to the run, never attached to the public release.
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Panarivu-${{ steps.version.outputs.version }}-debug-symbols
+          path: build/debug-info/
+          retention-days: 90
+
+  release:
+    needs: build
+    if: needs.build.outputs.is_release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: Panarivu-${{ needs.build.outputs.version }}-apks
+          path: dist
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ needs.build.outputs.version }}
+        run: |
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "Panarivu $TAG" --generate-notes
+          fi
