@@ -1,0 +1,272 @@
+<title>Panarivu team brief</title>
+<meta name="claude:search" content="An internal brief for the Panarivu team: what the app is, who it is for, the problem it solves, its positioning against other money trackers, the psychology behind its design, the claims the team may and may not make, objection handling, product status and open decisions. Reads like a product and messaging handbook with a loop diagram of the app's habit cycle.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Noto+Sans+Tamil:wght@600&display=swap">
+<style>
+/* VOICE work: an internal product and messaging handbook, read by the team and kept open in meetings
+   IDEA the app's own habit loop (pay, see, understand, settle up) as the spine of the whole brief
+   PICTURE a four-station loop of real app screens, each station labelled with the psychology it uses
+   COLOUR white ground, ink #14181D, brand navy #1C498D leading, blue #298ED2, cyan #1BADD6 accent; navy band for the loop
+   TYPE Geist for everything, Noto Sans Tamil for the Tamil name
+   LAYOUT laptop: title and ask on the left, status figures on the right, loop full width below; phone: stacked, loop scrolls sideways */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#12161b);--panel:light-dark(#f4f8fb,#1b2128);--ink:light-dark(#14181d,#eef2f6);--soft:light-dark(#3d4650,#b9c3cd);--muted:light-dark(#5b6672,#8e99a5);--line:light-dark(#e1e8ee,#2c343d);--navy:light-dark(#1c498d,#7fb2ec);--blue:light-dark(#1a64a8,#62a8e6);--cyan:#1badd6;--ok:light-dark(#15803d,#4ade80);--no:light-dark(#b91c1c,#f87171);--warn:light-dark(#b45309,#fbbf24)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Geist,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1180px;margin:0 auto}
+h1{font-size:clamp(34px,4.4vw,50px);line-height:1.05;letter-spacing:-.02em;margin:0 0 14px;font-weight:700}
+h2{font-size:clamp(24px,2.6vw,30px);line-height:1.15;letter-spacing:-.01em;margin:0 0 12px;color:var(--navy)}
+h3{font-size:17px;margin:0 0 4px}
+p{margin:0 0 12px;color:var(--soft);max-width:70ch}
+a{color:var(--blue)}
+.ta{font-family:"Noto Sans Tamil",Geist,sans-serif;font-weight:600}
+.notice{font-size:13px;color:var(--muted);border:1px solid var(--line);border-radius:6px;padding:4px 10px;display:inline-block;margin-bottom:18px}
+.top{display:grid;gap:28px;align-items:end}
+@media(min-width:900px){.top{grid-template-columns:1.35fr 1fr}}
+.brand{display:flex;align-items:center;gap:12px;margin-bottom:22px}
+.brand img{height:72px}
+.brand .dk{display:none}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) .brand .lt{display:none}:root:not([data-theme=light]) .brand .dk{display:block}}
+:root[data-theme=dark] .brand .lt{display:none}
+:root[data-theme=dark] .brand .dk{display:block}
+.ask{font-size:18px;color:var(--ink);max-width:60ch}
+.figs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.fig{background:var(--bg);padding:14px 16px}
+.fig b{display:block;font-size:28px;line-height:1.1;letter-spacing:-.02em;color:var(--navy);white-space:nowrap}
+.fig span{font-size:13px;color:var(--muted)}
+.loop{background:#0f2b55;color:#fff}
+.loop h2{color:#fff}
+.loop p{color:#c9dcef}
+.stations{display:grid;grid-template-columns:repeat(4,minmax(220px,1fr));gap:18px;overflow-x:auto;scroll-snap-type:x mandatory;padding:8px 2px 4px}
+.st{scroll-snap-align:start;position:relative;background:#173d72;border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:10px}
+.st:not(:last-child)::after{content:"";position:absolute;right:-16px;top:120px;border:7px solid transparent;border-left:10px solid var(--cyan)}
+.st .n{font-size:13px;font-weight:600;color:var(--cyan)}
+.st h3{color:#fff;font-size:19px}
+.st p{font-size:14px;margin:0;color:#d4e3f2}
+.phone{background:#060f1f;border-radius:18px;padding:5px;height:230px;overflow:hidden}
+.phone img{display:block;width:100%;border-radius:14px}
+.psy{font-size:13px;color:#9fd8f0;border-top:1px solid #2d5a92;padding-top:8px;margin-top:auto}
+.back{margin-top:16px;font-size:14px;color:#c9dcef;display:flex;gap:10px;align-items:center}
+.back i{font-style:normal;color:var(--cyan);font-size:20px}
+.two{display:grid;gap:28px}
+@media(min-width:820px){.two{grid-template-columns:1fr 1fr}}
+.three{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(15em,1fr))}
+.card{background:var(--panel);border-radius:10px;padding:16px 18px}
+.card p{font-size:15px;margin:0}
+.q{font-weight:600;color:var(--ink);margin-bottom:6px;font-size:16px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th{text-align:left;font-size:13px;color:var(--muted);font-weight:600;border-bottom:2px solid var(--ink);padding:8px 10px}
+td{border-bottom:1px solid var(--line);padding:10px;vertical-align:top;color:var(--soft)}
+td:first-child{color:var(--ink);font-weight:600}
+.tag{font-size:12px;font-weight:600;border-radius:999px;padding:2px 9px;white-space:nowrap;display:inline-block}
+.yes{background:color-mix(in srgb,var(--ok) 15%,transparent);color:var(--ok)}
+.no{background:color-mix(in srgb,var(--no) 15%,transparent);color:var(--no)}
+.need{background:color-mix(in srgb,var(--warn) 18%,transparent);color:var(--warn)}
+.pitch{border-left:3px solid var(--cyan);padding:4px 0 4px 16px;margin:0 0 16px}
+.pitch b{display:block;font-size:13px;color:var(--muted);font-weight:600;margin-bottom:2px}
+.pitch q{quotes:none;font-size:18px;color:var(--ink);line-height:1.45}
+.words{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(14em,1fr))}
+.words ul{margin:6px 0 0;padding-left:18px;color:var(--soft)}
+.road{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(16em,1fr))}
+.road .card h3{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+foot,footer{display:block;color:var(--muted);font-size:13px;border-top:1px solid var(--line)}
+@media(max-width:600px){table{font-size:13px}th,td{padding:7px 5px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:grid;grid-template-columns:7.5em 1fr;gap:10px;border:0;padding:3px 0}.stack td::before{content:attr(data-l);color:var(--muted);font-weight:600;font-size:12px}.stations{grid-template-columns:repeat(4,78vw)}}
+@media print{body{font-size:10.5pt}.band{padding:12px 0}.loop{break-inside:avoid;padding:14px 12px;-webkit-print-color-adjust:exact;print-color-adjust:exact}.stations{grid-template-columns:repeat(4,1fr);overflow:visible}.phone{height:150px}.st,.card,tr,.pitch,.figs{break-inside:avoid}h2,h3{break-after:avoid}.top{grid-template-columns:1.35fr 1fr}}
+</style>
+
+<header class="band">
+  <div class="wrap top">
+    <div>
+      <div class="brand"><img class="lt" src="img/logo_h.png" alt="Panarivu பணறிவு"><img class="dk" src="img/logo_h_dark.png" alt="Panarivu பணறிவு"></div>
+      <div class="notice">Internal · for the TechInsight AI team · December 2026</div>
+      <h1>Panarivu team brief</h1>
+      <p class="ask">Panarivu (<span class="ta">பணறிவு</span>, "money sense") is a private money app for people who pay everything by UPI. It wins on three things: paying from any UPI app and logging it as you pay, a people ledger that gets money back, and habit coaching grounded in published research. Version 1.8.0 works end to end. It is not public yet, and this brief is what everyone should say, and not say, until it is.</p>
+    </div>
+    <div class="figs" aria-label="Status">
+      <div class="fig"><b>v1.8.0</b><span>Android 7+, signed APK</span></div>
+      <div class="fig"><b>686</b><span>automated tests, all passing</span></div>
+      <div class="fig"><b>14</b><span>research-based mindset checks</span></div>
+      <div class="fig"><b>0</b><span>public users so far</span></div>
+    </div>
+  </div>
+</header>
+
+<section class="band loop">
+  <div class="wrap">
+    <h2>The product is one loop, and each step uses a known behaviour</h2>
+    <p>Learn this loop first. Every feature, message and roadmap item should make one of these four steps easier.</p>
+    <div class="stations">
+      <div class="st"><span class="n">1 · Pay</span><h3>Pay from the app with the offer</h3><div class="phone"><img src="img/2-pay-any-upi-app.png" alt="Pay screen with UPI app choice and split"></div><p>Every UPI app on the phone is listed. The pick is remembered. Split the bill on the spot.</p><div class="psy">Pain of paying · Default effect</div></div>
+      <div class="st"><span class="n">2 · See</span><h3>Know what's safe to spend today</h3><div class="phone"><img src="img/1-home.png" alt="Home with safe to spend per day and calendar"></div><p>Safe to spend per day, a progress bar, and missed days in red until they're logged.</p><div class="psy">Mental accounting · Goal gradient · Zeigarnik</div></div>
+      <div class="st"><span class="n">3 · Understand</span><h3>Get honest feedback on habits</h3><div class="phone"><img src="img/4-mindset-score.png" alt="Wealth mindset score"></div><p>A 0–100 score from 14 checks. Each shows what it found and how it was calculated.</p><div class="psy">Loss aversion · Ostrich effect · Housel</div></div>
+      <div class="st"><span class="n">4 · Settle up</span><h3>Get money back without awkwardness</h3><div class="phone"><img src="img/5-people.png" alt="People ledger with WhatsApp reminder"></div><p>Who owes what and since when. A polite WhatsApp reminder, written for you.</p><div class="psy">Social discomfort · Reciprocity</div></div>
+    </div>
+    <div class="back"><i>↺</i> A daily reminder at the user's chosen time restarts the loop (BJ Fogg: behaviour = motivation × ability × prompt).</div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap two">
+    <div>
+      <h2>Who it's for</h2>
+      <p><b style="color:var(--ink)">Salaried people in India, 22–40, who pay almost everything by UPI</b> and lose track of small spends. Often the friend who pays the group bill and gets paid back later.</p>
+      <h3>Jobs they hire Panarivu for</h3>
+      <ul style="color:var(--soft);padding-left:18px;margin:6px 0 14px">
+        <li>"When my salary runs out before the month does, show me where it went."</li>
+        <li>"When I pay for the group, help me get my money back without feeling cheap."</li>
+        <li>"When I'm trying to save, tell me honestly whether my habits are working."</li>
+      </ul>
+      <h3>Not for (anti-persona)</h3>
+      <p>People who want automatic bank sync with zero typing, and people who want stock tips. Don't chase them; they'll churn and complain.</p>
+    </div>
+    <div>
+      <h2>The problem, in their words</h2>
+      <div class="three" style="grid-template-columns:1fr">
+        <div class="card"><div class="q">"Salary came on the 1st. By the 20th, where did it go?"</div><p>UPI removed the pain of paying (Prelec &amp; Loewenstein, 1998). ₹40 here and ₹180 there go unnoticed.</p></div>
+        <div class="card"><div class="q">"I paid for everyone's dinner. I'll ask them later."</div><p>Asking a friend for ₹400 feels petty, so the loan quietly becomes a gift.</p></div>
+        <div class="card"><div class="q">"Expense apps want my SMS inbox."</div><p>SMS trackers need message access and still miss cash, splits and money lent.</p></div>
+      </div>
+      <p style="font-size:13px;margin-top:10px">These are working phrases, not interview quotes yet. Collecting real ones is on the roadmap.</p>
+    </div>
+  </div>
+</section>
+
+<section class="band" style="background:var(--panel)">
+  <div class="wrap">
+    <h2>Where we win, and where we lose</h2>
+    <p>Positioning: <b style="color:var(--ink)">for people who pay everything by UPI and want to know where it went, Panarivu is a private money app that logs each payment as you make it, from whichever UPI app you choose, and coaches your habits.</b> Unlike SMS-reading trackers, it never sees your messages.</p>
+    <div class="scroll">
+      <table class="stack">
+        <thead><tr><th>Alternative</th><th>What it does well</th><th>Where it falls short</th><th>Where Panarivu loses to it</th></tr></thead>
+        <tbody>
+          <tr><td data-l="Alternative">SMS-based trackers</td><td data-l="Does well">Automatic: no typing for bank-alert payments</td><td data-l="Falls short">Needs SMS access; misses cash, splits, money lent; guesses categories</td><td data-l="We lose">Effort. Users who refuse to type anything will prefer them</td></tr>
+          <tr><td data-l="Alternative">Bank and UPI app summaries</td><td data-l="Does well">Already installed, zero setup</td><td data-l="Falls short">One app's payments only; no people ledger, budgets or coaching</td><td data-l="We lose">Convenience for people who use a single UPI app</td></tr>
+          <tr><td data-l="Alternative">Spreadsheets and notebooks</td><td data-l="Does well">Total control, free</td><td data-l="Falls short">No prompt, no feedback, easy to abandon</td><td data-l="We lose">Flexibility for power users who want custom formulas</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap">
+    <h2>The psychology map: every principle points to a real feature</h2>
+    <p>Use these when explaining why a feature exists. Full research and formulas: <a href="https://github.com/Kavi-13/Panarivu/blob/main/docs/money_mindset_algorithms.md">docs/money_mindset_algorithms.md</a>.</p>
+    <div class="scroll">
+      <table class="stack">
+        <thead><tr><th>Principle</th><th>Source</th><th>Feature that uses it</th></tr></thead>
+        <tbody>
+          <tr><td data-l="Principle">Pain of paying</td><td data-l="Source">Prelec &amp; Loewenstein, 1998</td><td data-l="Feature">Pay &amp; log; Impulse days check</td></tr>
+          <tr><td data-l="Principle">Mental accounting</td><td data-l="Source">Thaler</td><td data-l="Feature">Safe to spend per day; Need / Want / Kept buckets</td></tr>
+          <tr><td data-l="Principle">Zeigarnik effect</td><td data-l="Source">Zeigarnik, 1927</td><td data-l="Feature">Missed days stay red with an Add button</td></tr>
+          <tr><td data-l="Principle">Goal-gradient effect</td><td data-l="Source">Hull; Kivetz et al.</td><td data-l="Feature">Month progress bar; 0–100 bar per check</td></tr>
+          <tr><td data-l="Principle">Default effect</td><td data-l="Source">Johnson &amp; Goldstein</td><td data-l="Feature">Remembered UPI app; suggested notes</td></tr>
+          <tr><td data-l="Principle">Loss aversion, ostrich effect</td><td data-l="Source">Kahneman &amp; Tversky; Karlsson, Loewenstein &amp; Seppi</td><td data-l="Feature">"Kept" framing; numbers, never "bad" or "you should"</td></tr>
+          <tr><td data-l="Principle">Commitment, pre-commitment</td><td data-l="Source">Cialdini; Thaler &amp; Benartzi</td><td data-l="Feature">Pay-yourself-first streak</td></tr>
+          <tr><td data-l="Principle">Hedonic adaptation</td><td data-l="Source">Brickman &amp; Campbell</td><td data-l="Feature">Wants drift and Lifestyle creep checks</td></tr>
+          <tr><td data-l="Principle">Room for error, ruin</td><td data-l="Source">Housel; Taleb</td><td data-l="Feature">Room for error, Freedom runway, Barbell balance</td></tr>
+          <tr><td data-l="Principle">Prompt (B = MAP)</td><td data-l="Source">BJ Fogg</td><td data-l="Feature">Daily reminder at a chosen time</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p style="margin-top:12px;font-size:14px">Rule: we use these to help people see their own money. Never for fake urgency, streak shaming or nudging people to spend.</p>
+  </div>
+</section>
+
+<section class="band" style="background:var(--panel)">
+  <div class="wrap two">
+    <div>
+      <h2>How to talk about it</h2>
+      <div class="pitch"><b>10 seconds</b><q>UPI made paying painless. Panarivu makes it visible.</q></div>
+      <div class="pitch"><b>30 seconds</b><q>You pay from whichever UPI app has the offer, and Panarivu logs it as you pay. It shows what you can safely spend per day, who owes you money, and an honest score of your money habits. Everything stays on your phone.</q></div>
+      <div class="words">
+        <div><h3>Say</h3><ul><li>kept, safe to spend, who owes you</li><li>money coach, habits</li><li>stays on your phone</li><li>pick the app with the offer</li></ul></div>
+        <div><h3>Don't say</h3><ul><li>advisor, advice (SEBI)</li><li>AI-powered, smart (there is no AI)</li><li>claim offers in Panarivu</li><li>no internet, 100% offline</li></ul></div>
+      </div>
+    </div>
+    <div>
+      <h2>Claims register</h2>
+      <div class="scroll">
+        <table>
+          <thead><tr><th>Claim</th><th>Status</th></tr></thead>
+          <tbody>
+            <tr><td>Pay from any UPI app on the phone</td><td><span class="tag yes">OK</span></td></tr>
+            <tr><td>Never reads your SMS</td><td><span class="tag yes">OK · no SMS permission</span></td></tr>
+            <tr><td>No account, no server</td><td><span class="tag yes">OK</span></td></tr>
+            <tr><td>14 research-based checks</td><td><span class="tag yes">OK</span></td></tr>
+            <tr><td>Free</td><td><span class="tag yes">OK today</span></td></tr>
+            <tr><td>No internet access</td><td><span class="tag no">No · a plugin adds INTERNET</span></td></tr>
+            <tr><td>Investment advisor</td><td><span class="tag no">No · not SEBI-registered</span></td></tr>
+            <tr><td>Earn cashback with Panarivu</td><td><span class="tag no">No · offers are the UPI apps'</span></td></tr>
+            <tr><td>Encrypted backup</td><td><span class="tag no">No · backup is a plain file</span></td></tr>
+            <tr><td>Free forever</td><td><span class="tag need">Needs a pricing decision</span></td></tr>
+            <tr><td>"Users save ₹X a month"</td><td><span class="tag need">Needs real user data</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap">
+    <h2>Objections we'll hear</h2>
+    <div class="three">
+      <div class="card"><div class="q">"Typing every spend is too much work."</div><p>Paying through Panarivu logs it. The rest is one sheet a day, with notes suggested in one tap.</p></div>
+      <div class="card"><div class="q">"Is my money data safe?"</div><p>It stays in a database on the phone. App lock with PIN or fingerprint. Backups are files the user keeps.</p></div>
+      <div class="card"><div class="q">"Why not read SMS automatically?"</div><p>That means reading every message. We log payments when they're made through Panarivu instead.</p></div>
+      <div class="card"><div class="q">"Is this investment advice?"</div><p>No. It coaches saving and spending habits and never recommends what to buy.</p></div>
+      <div class="card"><div class="q">"Does it work with my bank?"</div><p>With any UPI app on the phone, whatever bank it's linked to.</p></div>
+      <div class="card"><div class="q">"iPhone?"</div><p>Android only for now. iOS needs a Mac build and an Apple developer account; see the roadmap.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="band" style="background:var(--panel)">
+  <div class="wrap two">
+    <div>
+      <h2>Values, and what each one costs us</h2>
+      <div class="card" style="margin-bottom:10px;background:var(--bg)"><h3>Your money stays on your phone</h3><p>Costs us cloud sync, automatic bank import and usage analytics.</p></div>
+      <div class="card" style="margin-bottom:10px;background:var(--bg)"><h3>Numbers, not verdicts</h3><p>Costs us dramatic copy and shame-based nudges that might lift engagement.</p></div>
+      <div class="card" style="background:var(--bg)"><h3>Repayments aren't income</h3><p>Costs us prettier income figures than other apps show.</p></div>
+    </div>
+    <div>
+      <h2>Voice</h2>
+      <div class="scroll">
+        <table class="stack">
+          <thead><tr><th>Trait</th><th>Means</th><th>Real line from the app</th></tr></thead>
+          <tbody>
+            <tr><td data-l="Trait">Calm</td><td data-l="Means">States the fact, one suggestion</td><td data-l="Line">"₹4,110 left of ₹24,500"</td></tr>
+            <tr><td data-l="Trait">Honest</td><td data-l="Means">Shows the maths, admits limits</td><td data-l="Line">"Habits only. Market prices are never used."</td></tr>
+            <tr><td data-l="Trait">Local</td><td data-l="Means">Rupees, UPI, WhatsApp, a Tamil name</td><td data-l="Line"><span class="ta">பணறிவு</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap">
+    <h2>What's built, and what's next</h2>
+    <p>Built: Home, Quick entry with notes, Bulk entry, Budgets, People with WhatsApp reminders and settle-up, Pay &amp; log with split, Insights (overview, mindset, notes), Investments, daily reminder, app lock, backup and restore, light and dark themes. Flutter, MVC, SQLite on device. CI builds, tests and releases signed APKs.</p>
+    <div class="road">
+      <div class="card"><h3>Add signing secrets <span class="tag need">Blocking</span></h3><p>Four GitHub secrets so CI can publish releases that update installed apps.</p></div>
+      <div class="card"><h3>First public release <span class="tag need">Next</span></h3><p>Merge the CI work, tag v1.9.0, choose a public download link for the README and brochure QR.</p></div>
+      <div class="card"><h3>Google Play listing <span class="tag need">Next</span></h3><p>Copy and graphics are drafted in docs/play-store-listing.md. Needs a 512 px icon and the Data safety form.</p></div>
+      <div class="card"><h3>Real user evidence <span class="tag need">Needed</span></h3><p>5–10 users for a month. Collect quotes and one honest result. Copy can't use proof we don't have.</p></div>
+      <div class="card"><h3>Pricing decision <span class="tag need">Open</span></h3><p>Free today. Decide before anyone says "free forever".</p></div>
+      <div class="card"><h3>Later</h3><p>SMS pattern parsing (deferred). iOS: needs a Mac or cloud Mac and about ₹8,700 a year for Apple's developer program.</p></div>
+    </div>
+  </div>
+</section>
+
+<footer class="band">
+  <div class="wrap">
+    <p style="margin:0;font-size:13px">Internal. Source of truth for positioning: <code>.agents/product-marketing.md</code> in the repo; update it, then this brief. Screens show sample data. © 2026 Kaviraj P R and TechInsight AI. All rights reserved.</p>
+  </div>
+</footer>
