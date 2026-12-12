@@ -13,9 +13,11 @@ Panarivu: Budget & UPI Tracker
 Pay with any UPI app, log every rupee, track who owes you. Private and offline.
 ```
 
-## Full description (2174/4000)
+## Full description (2243/4000)
 ```
-Panarivu (பணறிவு) is a private money app for India. Pay with any UPI app, log every expense as you pay, see who owes you, and get honest feedback on your money habits.
+UPI made paying painless. Panarivu makes it visible.
+
+Panarivu (பணறிவு, "money sense") is a private money app for India. Pay with any UPI app, log every expense as you pay, see who owes you, and get honest feedback on your money habits.
 
 PAY WITH THE UPI APP THAT HAS TODAY'S OFFER
 Panarivu lists every UPI app on your phone: Paytm, Google Pay, PhonePe, BHIM and more. Pick the one with the better cashback or reward for each payment. The expense is logged the moment you pay, and you can split the bill with friends on the spot. (Offers come from the UPI apps; Panarivu doesn't show or apply them.)
