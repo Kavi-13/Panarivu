@@ -74,7 +74,7 @@ class SplitEditor extends StatelessWidget {
         value: null,
         hint: 'Add person',
         onSelected: (o) {
-          draft.add(PersonRef(id: o.id, name: o.title, phone: o.id == null ? null : app.personById(o.id)?.phone));
+          draft.add(PersonRef(id: o.id, name: o.title, phone: o.phone ?? (o.id == null ? null : app.personById(o.id)?.phone)));
           onChanged();
         },
       ),

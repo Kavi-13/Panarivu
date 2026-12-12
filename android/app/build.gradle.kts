@@ -80,4 +80,6 @@ flutter {
 
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
+    // FileProvider for the Pay & log QR image (shared to the UPI app from cache/upi_qr/)
+    implementation("androidx.core:core:1.16.0")
 }

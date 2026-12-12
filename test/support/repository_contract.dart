@@ -76,6 +76,21 @@ void repositoryContract(Future<BudgetRepository> Function() open) {
     });
   });
 
+  group('people', () {
+    test('addPerson returns an id; updatePerson changes name and phone', () async {
+      final a = await repo.addPerson(const Person(name: 'Suresh'));
+      expect(a.id, isNotNull);
+      await repo.updatePerson(Person(id: a.id, name: 'Suresh K', phone: '98400 12345'));
+      final all = await repo.people();
+      expect(all.single.name, 'Suresh K');
+      expect(all.single.phone, '98400 12345');
+    });
+
+    test('updatePerson of an unknown id throws StateError', () async {
+      expect(() => repo.updatePerson(const Person(id: 99, name: 'X')), throwsStateError);
+    });
+  });
+
   group('Pay & log fields and updateEntries', () {
     test('UPI ref, payee, UPI ID, pending and split group round-trip', () async {
       await repo.saveEntries([

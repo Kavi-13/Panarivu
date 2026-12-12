@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../core/format.dart';
 import '../models/categories.dart';
 import '../models/entry.dart';
+import '../models/settlement.dart';
 import 'app_controller.dart';
 
 /// The five collapsible sections of the quick-entry sheet.
@@ -62,7 +63,15 @@ class DraftRow {
   String? category;
   PersonRef? person;
   String amountText;
-  DraftRow({required this.kind, this.category, this.person, this.amountText = ''});
+
+  /// Optional detail: "Breakfast", "Amma's Jio". Saved trimmed.
+  String note;
+
+  /// For a repayment / paid-back row over the open balance: what the extra is.
+  ExtraIs? extraIs;
+  int? earlierDay;
+  String earlierNote = '';
+  DraftRow({required this.kind, this.category, this.person, this.amountText = '', this.note = ''});
 
   int? get amount => parsePaise(amountText);
   bool get isBlank => amountText.trim().isEmpty && person == null;
@@ -116,6 +125,28 @@ class QuickEntryController extends ChangeNotifier {
       createMasterForRow(EntrySection.expense, row, name, kind: kind);
 
   List<Entry> get saved => app.entriesOn(day);
+
+  /// The Saved card starts collapsed (the header line already sums it up).
+  bool savedExpanded = false;
+  void toggleSaved() {
+    savedExpanded = !savedExpanded;
+    notifyListeners();
+  }
+
+  /// Saved entries under their section (a split share is a Receivable, like a row
+  /// typed in that section), in section order, with each section's total.
+  List<({EntrySection section, List<Entry> entries, int total})> get savedGroups {
+    final list = saved;
+    return [
+      for (final s in EntrySection.values)
+        if (list.any((e) => EntrySectionX.of(e.kind) == s))
+          (
+            section: s,
+            entries: [for (final e in list) if (EntrySectionX.of(e.kind) == s) e],
+            total: list.where((e) => EntrySectionX.of(e.kind) == s).fold(0, (a, e) => a + e.amountPaise),
+          ),
+    ];
+  }
   bool get isNoSpend => app.isNoSpend(day);
 
   void toggle(EntrySection s) {
@@ -158,6 +189,71 @@ class QuickEntryController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// The row's note; the field keeps its own text controller. No rebuild needed.
+  void setNote(EntrySection s, int i, String text) => rows[s]![i].note = text;
+
+  /// Notes used before with this row's category (or person), for one-tap chips.
+  List<String> noteSuggestions(DraftRow r) {
+    if (r.kind.needsCategory) return r.category == null ? const [] : app.noteSuggestionsFor(category: r.category, limit: 4);
+    final id = r.person?.id;
+    return id == null ? const [] : app.noteSuggestionsFor(personId: id, limit: 4);
+  }
+
+  /// Repayment / paid-back rows paying more than the person's open balance, which
+  /// need an answer ("what is the extra?") before saving. A new person has nothing open.
+  List<({EntrySection section, int index, int open, int extra, String firstName, bool theyPay})> get overpaidRows => [
+        for (final s in EntrySection.values)
+          for (final (i, r) in rows[s]!.indexed)
+            if ((r.kind == EntryKind.repayment || r.kind == EntryKind.paidBack) && r.person != null && r.amount != null)
+              if (Settlement.extra(openPaise: _open(r), amountPaise: r.amount!) case final x when x > 0)
+                (
+                  section: s,
+                  index: i,
+                  open: _open(r),
+                  extra: x,
+                  firstName: r.person!.name.trim().split(RegExp(r'\s+')).first,
+                  theyPay: r.kind == EntryKind.repayment,
+                ),
+      ];
+
+  /// What is still open for [r]'s person *at that row*: the saved balance, plus
+  /// loans in earlier draft rows, minus repayments earlier rows already used up.
+  /// So two "Got paid ₹50" rows against a ₹50 due flag the second as extra.
+  int _open(DraftRow r) {
+    final rec = <String, int>{}, pay = <String, int>{};
+    for (final s in EntrySection.values) {
+      for (final x in rows[s]!) {
+        final p = x.person, amt = x.amount;
+        if (p == null || amt == null) continue;
+        final key = p.id != null ? '#${p.id}' : p.name.trim().toLowerCase();
+        final r0 = rec[key] ??= openReceivable(p) ?? 0;
+        final p0 = pay[key] ??= openPayable(p) ?? 0;
+        if (identical(x, r)) return x.kind == EntryKind.repayment ? r0 : p0;
+        switch (x.kind) {
+          case EntryKind.lent:
+            rec[key] = r0 + amt;
+          case EntryKind.borrowed:
+            pay[key] = p0 + amt;
+          case EntryKind.repayment:
+            rec[key] = amt < r0 ? r0 - amt : 0;
+          case EntryKind.paidBack:
+            pay[key] = amt < p0 ? p0 - amt : 0;
+          default:
+            break;
+        }
+      }
+    }
+    return (r.kind == EntryKind.repayment ? openReceivable(r.person) : openPayable(r.person)) ?? 0;
+  }
+
+  /// The answer to "what is the extra?" for a row (see [overpaidRows]).
+  void setExtra(EntrySection s, int i, ExtraIs choice, {int? earlierDay, String earlierNote = ''}) {
+    final r = rows[s]![i];
+    r.extraIs = choice;
+    r.earlierDay = earlierDay;
+    r.earlierNote = earlierNote;
+  }
+
   /// Updates the row's amount; the field keeps its own text controller, so the cursor stays put.
   void setAmount(EntrySection s, int i, String text) {
     rows[s]![i].amountText = text;
@@ -176,7 +272,7 @@ class QuickEntryController extends ChangeNotifier {
   int? openReceivable(PersonRef? p) => p?.id == null ? null : app.ledger.of(p!.id)?.owesYou;
   int? openPayable(PersonRef? p) => p?.id == null ? null : app.ledger.of(p!.id)?.youOwe;
 
-  static const _shortLabels = ['Out', 'In', 'Invested', 'Lent', 'Borrowed'];
+  static const _shortLabels = ['Out', 'In', 'Invested', 'Receivable', 'Payable'];
 
   /// "Out ₹610 · In ₹2,000 · Invested ₹1,000" — only sections with a non-zero total.
   String get headerSummary => [
@@ -252,13 +348,27 @@ class QuickEntryController extends ChangeNotifier {
     final entries = <Entry>[
       for (final s in EntrySection.values)
         for (final r in _filled(s))
-          Entry(
-            kind: r.kind,
-            amountPaise: r.amount!,
-            day: k,
-            category: r.kind.needsCategory ? r.category : null,
-            personId: r.kind.needsPerson ? personIdFor(r.person!) : null,
-          ),
+          if (r.extraIs != null && r.person != null && Settlement.extra(openPaise: _open(r), amountPaise: r.amount!) > 0)
+            ...Settlement.entries(
+              theyPay: r.kind == EntryKind.repayment,
+              personId: personIdFor(r.person!),
+              amountPaise: r.amount!,
+              openPaise: _open(r),
+              day: k,
+              note: r.note,
+              extraIs: r.extraIs,
+              earlierDay: r.earlierDay,
+              earlierNote: r.earlierNote,
+            )
+          else
+            Entry(
+              kind: r.kind,
+              amountPaise: r.amount!,
+              day: k,
+              category: r.kind.needsCategory ? r.category : null,
+              personId: r.kind.needsPerson ? personIdFor(r.person!) : null,
+              note: r.note.trim(),
+            ),
     ];
     saving = true;
     notifyListeners();

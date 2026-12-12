@@ -17,12 +17,17 @@ import 'package:budget_tracker/data/reminder_scheduler.dart';
 import 'package:budget_tracker/data/repository.dart';
 import 'package:budget_tracker/models/bulk_split.dart';
 import 'package:budget_tracker/models/entry.dart';
+import 'package:budget_tracker/models/split.dart';
 import 'package:budget_tracker/views/bulk_entry_view.dart';
-import 'package:budget_tracker/views/dashboard_view.dart';
+import 'package:budget_tracker/views/insights_view.dart';
 import 'package:budget_tracker/views/expense_sheet.dart';
 import 'package:budget_tracker/views/pay_view.dart';
+import 'package:budget_tracker/views/person_view.dart';
+import 'package:budget_tracker/views/remind_view.dart';
+import 'package:budget_tracker/data/whatsapp_launcher.dart';
 import 'package:budget_tracker/controllers/pay_controller.dart';
 import 'package:budget_tracker/controllers/quick_entry_controller.dart' show PersonRef;
+import 'package:budget_tracker/data/qr_images.dart';
 import 'package:budget_tracker/data/upi_launcher.dart';
 import 'package:budget_tracker/views/widgets/link_field.dart';
 import 'package:flutter/services.dart';
@@ -289,7 +294,7 @@ void main() {
       });
     }
 
-    testWidgets('$mode dashboard mindset', (tester) async {
+    testWidgets('$mode insights mindset', (tester) async {
       tester.view
         ..physicalSize = const Size(_w * 2, _hTall * 2)
         ..devicePixelRatio = 2;
@@ -297,17 +302,17 @@ void main() {
       addTearDown(() {
         tester.view.reset();
         tester.platformDispatcher.clearPlatformBrightnessTestValue();
-        DashboardView.section.value = 0;
+        InsightsView.section.value = 0;
       });
       late AppController app;
       await tester.runAsync(() async => app = await _app());
-      await tester.pumpWidget(_shell(app, NavController()..go(AppTab.dashboard)));
+      await tester.pumpWidget(_shell(app, NavController()..go(AppTab.insights)));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Mindset analysis'));
+      await tester.tap(find.text('Mindset'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Savings rate').last); // expand A1 to show the details
       await tester.pumpAndSettle();
-      await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/${mode}_2b_dashboard_mindset.png'));
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/${mode}_2b_insights_mindset.png'));
     });
 
     testWidgets('$mode quick entry', (tester) async {
@@ -409,7 +414,7 @@ void main() {
     }
 
     Future<PayController> details(WidgetTester tester, BuildContext ctx, FakeUpiLauncher upi) async {
-      openPay(ctx, upi: upi, scanner: false);
+      openPay(ctx, upi: upi, images: FakeQrImages(), scanner: false);
       await tester.pumpAndSettle();
       final c = tester.element(find.byType(PayView)).read<PayController>();
       await tester.runAsync(c.loadApps);
@@ -431,7 +436,7 @@ void main() {
 
     testWidgets('light pick payee', (tester) async {
       final (_, ctx) = await start(tester);
-      openPay(ctx, upi: FakeUpiLauncher(), scanner: false);
+      openPay(ctx, upi: FakeUpiLauncher(), images: FakeQrImages(), scanner: false);
       await tester.pumpAndSettle();
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/light_11b_pay_pick.png'));
     });
@@ -444,8 +449,11 @@ void main() {
 
     testWidgets('light paid', (tester) async {
       final (_, ctx) = await start(tester);
-      final c = await details(tester, ctx, FakeUpiLauncher(reply: 'Status=SUCCESS&ApprovalRefNo=634829104472'));
-      await tester.runAsync(() => c.pay(package: UpiApp.paytmPackage));
+      final c = await details(tester, ctx, FakeUpiLauncher());
+      await tester.runAsync(() async {
+        await c.pay();
+        await c.answer(true);
+      });
       await tester.pumpAndSettle();
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/light_11d_paid.png'));
     });
@@ -467,5 +475,89 @@ void main() {
       await tester.pumpAndSettle();
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/light_11f_split_later.png'));
     });
+  });
+
+  group('people & reminders', () {
+    Future<(AppController, BuildContext)> start(WidgetTester tester) async {
+      tester.view
+        ..physicalSize = const Size(_w * 2, _h * 2)
+        ..devicePixelRatio = 2;
+      tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+      addTearDown(() {
+        tester.view.reset();
+        tester.platformDispatcher.clearPlatformBrightnessTestValue();
+      });
+      late AppController app;
+      await tester.runAsync(() async {
+        app = await _app();
+        await app.updatePerson(1, name: 'Ravi Kumar', phone: '98400 12345');
+        final s = await app.addPerson('Suresh M', phone: '+91 98401 55555');
+        await app.addPerson('Priya');
+        final priya = app.people.firstWhere((p) => p.name == 'Priya').id!;
+        await app.saveEntries([
+          Entry(kind: EntryKind.lent, amountPaise: rs(400), day: nov(20), personId: s.id, note: 'Team dinner at Saravana Bhavan'),
+          Entry(kind: EntryKind.lent, amountPaise: rs(850), day: nov(22), personId: s.id, note: 'Movie tickets'),
+          Entry(kind: EntryKind.lent, amountPaise: rs(1200), day: nov(23), personId: priya, note: 'Cab to airport'),
+        ], const []);
+      });
+      await tester.pumpWidget(_shell(app, NavController()..go(AppTab.people)));
+      await tester.pumpAndSettle();
+      return (app, tester.element(find.byType(Scaffold).first));
+    }
+
+    testWidgets('light people tab', (tester) async {
+      await start(tester);
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/light_12a_people.png'));
+    });
+
+    testWidgets('light person', (tester) async {
+      final (_, ctx) = await start(tester);
+      Navigator.of(ctx).push(MaterialPageRoute<void>(builder: (_) => const PersonView(1)));
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/light_12b_person.png'));
+    });
+
+    testWidgets('light remind select', (tester) async {
+      final (_, ctx) = await start(tester);
+      openRemind(ctx, preselect: [1, 2], whatsapp: FakeWhatsAppLauncher());
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Preview message').first);
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/light_12c_remind_select.png'));
+    });
+
+    testWidgets('light remind sending', (tester) async {
+      final (_, ctx) = await start(tester);
+      openRemind(ctx, preselect: [1, 2], whatsapp: FakeWhatsAppLauncher());
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Send to 2 people'));
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/light_12d_remind_sending.png'));
+    });
+  });
+
+  testWidgets('light quick entry saved, grouped', (tester) async {
+    tester.view
+      ..physicalSize = const Size(_w * 2, _h * 2)
+      ..devicePixelRatio = 2;
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+    addTearDown(() {
+      tester.view.reset();
+      tester.platformDispatcher.clearPlatformBrightnessTestValue();
+    });
+    late AppController app;
+    await tester.runAsync(() async {
+      app = await _app();
+      final exp = app.entriesOn(DateTime(2026, 11, 24)).firstWhere((x) => x.kind == EntryKind.expense);
+      await app.splitExpense(exp, exp.amountPaise ~/ 2, [SplitShare(1, exp.amountPaise - exp.amountPaise ~/ 2)]);
+    });
+    await tester.pumpWidget(_shell(app, NavController()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Quick entry for today'));
+    await tester.pumpAndSettle();
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/light_6b_quick_entry_collapsed.png'));
+    await tester.tap(find.text('Saved'));
+    await tester.pumpAndSettle();
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/light_6c_quick_entry_saved.png'));
   });
 }

@@ -226,6 +226,18 @@ class SqfliteRepository implements BudgetRepository {
   Future<List<Person>> people() async =>
       (await _db.query('people', orderBy: 'name COLLATE NOCASE')).map(Person.fromMap).toList();
 
+  @override
+  Future<Person> addPerson(Person person) async {
+    final id = await _db.insert('people', person.toMap()..remove('id'));
+    return Person(id: id, name: person.name, phone: person.phone);
+  }
+
+  @override
+  Future<void> updatePerson(Person person) async {
+    final n = person.id == null ? 0 : await _db.update('people', person.toMap()..remove('id'), where: 'id = ?', whereArgs: [person.id]);
+    if (n == 0) throw StateError('No person with id ${person.id}');
+  }
+
   // ---- categories ----
 
   @override

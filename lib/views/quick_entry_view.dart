@@ -1,5 +1,3 @@
-import 'package:flutter/services.dart';
-import 'package:flutter_contacts/flutter_contacts.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -13,6 +11,7 @@ import '../models/categories.dart';
 import '../models/entry.dart';
 import 'bulk_entry_view.dart';
 import 'expense_sheet.dart';
+import 'widgets/settle_sheet.dart';
 import 'widgets/amount_field.dart';
 import 'widgets/collapsible_section.dart';
 import 'widgets/common.dart';
@@ -65,6 +64,13 @@ class _SheetBody extends StatelessWidget {
   }
 
   Future<void> _save(BuildContext context, QuickEntryController c) async {
+    // A repayment over the open balance: ask what the extra is before saving.
+    for (final o in c.overpaidRows) {
+      final r = c.rows[o.section]![o.index];
+      final a = await askExtra(context, name: r.person!.name, open: o.open, extra: o.extra, theyPay: o.theyPay, payDay: c.day);
+      if (a == null || !context.mounted) return;
+      c.setExtra(o.section, o.index, a.choice, earlierDay: a.earlierOn == null ? null : dayKey(a.earlierOn!), earlierNote: a.earlierNote);
+    }
     final int? n;
     try {
       n = await c.save();
@@ -229,36 +235,59 @@ class _SavedCard extends StatelessWidget {
     return e.kind == EntryKind.lent ? c.app.splitExpenseOf(e) : null;
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final c = context.read<QuickEntryController>();
-    return AppCard(
-      padding: const EdgeInsets.fromLTRB(AppSpace.lg, AppSpace.md, AppSpace.xs, AppSpace.xs),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        const CardTitle('Saved'),
-        for (final e in saved)
-          InkWell(
-            onTap: _sheetEntry(c, e) == null ? null : () => showExpenseSheet(context, _sheetEntry(c, e)!),
-            child: Row(children: [
-            Dot(e.kind.color),
-            const SizedBox(width: AppSpace.sm),
-            Text(e.kind.label, style: AppText.body.copyWith(color: AppColors.text)),
-            const SizedBox(width: AppSpace.sm),
-            Expanded(
-              child: Row(children: [
-                Flexible(child: Text(c.savedLabel(e), style: AppText.small, overflow: TextOverflow.ellipsis)),
-                if (e.isBulk) ...[const SizedBox(width: AppSpace.xs), Tag('Monthly', color: AppColors.accent)],
-                if (e.pending) ...[const SizedBox(width: AppSpace.xs), Tag('Pending', color: AppColors.warn)],
-                if (e.isSplit) ...[const SizedBox(width: AppSpace.xs), Tag('Split', color: AppColors.receivable)],
+  Widget _row(BuildContext context, QuickEntryController c, Entry e) {
+    final sheet = _sheetEntry(c, e);
+    return InkWell(
+      onTap: sheet == null ? null : () => showExpenseSheet(context, sheet),
+      child: Row(children: [
+        const SizedBox(width: AppSpace.md),
+        Expanded(
+          child: Row(children: [
+            Flexible(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(c.savedLabel(e).isEmpty ? e.kind.label : c.savedLabel(e), style: AppText.body.copyWith(color: AppColors.text), overflow: TextOverflow.ellipsis),
+                if (e.note.trim().isNotEmpty) Text(e.note.trim(), style: AppText.small, maxLines: 1, overflow: TextOverflow.ellipsis),
               ]),
             ),
-            Text(inr(e.amountPaise), style: AppText.num),
-            IconButton(
-              tooltip: _sheetEntry(c, e) != null ? 'Open expense' : 'Delete entry',
-              icon: Icon(_sheetEntry(c, e) != null ? Icons.chevron_right : Icons.delete_outline, size: 20, color: AppColors.muted),
-              onPressed: _sheetEntry(c, e) != null ? () => showExpenseSheet(context, _sheetEntry(c, e)!) : () => _delete(context, c, e),
-            ),
-          ])),
+            if (e.kind == EntryKind.repayment || e.kind == EntryKind.paidBack) ...[const SizedBox(width: AppSpace.xs), Tag(e.kind.label, color: e.kind.color)],
+            if (e.isBulk) ...[const SizedBox(width: AppSpace.xs), Tag('Monthly', color: AppColors.accent)],
+            if (e.pending) ...[const SizedBox(width: AppSpace.xs), Tag('Pending', color: AppColors.warn)],
+            if (e.isSplit) ...[const SizedBox(width: AppSpace.xs), Tag('Split', color: AppColors.receivable)],
+          ]),
+        ),
+        Text(inr(e.amountPaise), style: AppText.num),
+        IconButton(
+          tooltip: sheet != null ? 'Open expense' : 'Delete entry',
+          icon: Icon(sheet != null ? Icons.chevron_right : Icons.delete_outline, size: 20, color: AppColors.muted),
+          onPressed: sheet != null ? () => showExpenseSheet(context, sheet) : () => _delete(context, c, e),
+        ),
+      ]),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.watch<QuickEntryController>();
+    final n = saved.length;
+    return CollapsibleSection(
+      color: AppColors.muted,
+      title: 'Saved',
+      summary: n == 1 ? '1 entry' : '$n entries',
+      expanded: c.savedExpanded,
+      onToggle: c.toggleSaved,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        for (final g in c.savedGroups) ...[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(AppSpace.xs, AppSpace.sm, AppSpace.md, AppSpace.xs),
+            child: Row(children: [
+              Dot(g.section.kinds.first.color),
+              const SizedBox(width: AppSpace.sm),
+              Expanded(child: Text(g.section.title, style: AppText.rowLabel.copyWith(fontWeight: FontWeight.w600, color: AppColors.text))),
+              Text(inr(g.total), style: AppText.num.copyWith(fontWeight: FontWeight.w600)),
+            ]),
+          ),
+          for (final e in g.entries) _row(context, c, e),
+        ],
       ]),
     );
   }
@@ -360,6 +389,8 @@ class _RowEditor extends StatelessWidget {
             onPressed: () => c.removeRow(s, i),
           ),
         ),
+        const SizedBox(height: AppSpace.xs),
+        _NoteField(section: s, index: i),
         if (error != null)
           Padding(
             padding: const EdgeInsets.only(top: AppSpace.xs, left: AppSpace.xs),
@@ -384,31 +415,78 @@ class _RowEditor extends StatelessWidget {
   }
 }
 
-/// Picks a phone contact as this row's person (existing person if the name matches).
-/// Returns true when one was picked.
-Future<bool> _pickContact(BuildContext context, QuickEntryController c, EntrySection s, int i) async {
-  final app = c.app;
-  try {
-    final status = await FlutterContacts.permissions.request(PermissionType.read);
-    if (status != PermissionStatus.granted && status != PermissionStatus.limited) {
-      if (context.mounted) toast(context, 'Contacts permission denied — type the name instead');
-      return false;
-    }
-    final contact = await FlutterContacts.native.showPicker(properties: {ContactProperty.phone});
-    final name = contact?.displayName?.trim() ?? '';
-    if (contact == null || name.isEmpty) return false;
-    final existing = app.people.where((p) => p.name.toLowerCase() == name.toLowerCase()).firstOrNull;
-    c.setPerson(
-      s,
-      i,
-      existing != null
-          ? PersonRef(id: existing.id, name: existing.name, phone: existing.phone)
-          : PersonRef(name: name, phone: contact.phones.firstOrNull?.number),
-    );
-    return true;
-  } on PlatformException {
-    if (context.mounted) toast(context, 'Contacts permission denied — type the name instead');
-    return false;
+/// The row's optional note, with one-tap chips of notes used before with the same
+/// category or person (shown while the note is empty).
+class _NoteField extends StatefulWidget {
+  final EntrySection section;
+  final int index;
+  const _NoteField({required this.section, required this.index});
+
+  @override
+  State<_NoteField> createState() => _NoteFieldState();
+}
+
+class _NoteFieldState extends State<_NoteField> {
+  late final TextEditingController _text;
+
+  @override
+  void initState() {
+    super.initState();
+    final c = context.read<QuickEntryController>();
+    _text = TextEditingController(text: c.rows[widget.section]![widget.index].note);
+  }
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  void _set(QuickEntryController c, String v) {
+    c.setNote(widget.section, widget.index, v);
+    setState(() {}); // chips show only while empty
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.watch<QuickEntryController>();
+    final row = c.rows[widget.section]![widget.index];
+    if (row.note != _text.text) _text.text = row.note; // cleared after save
+    final chips = _text.text.trim().isEmpty ? c.noteSuggestions(row) : const <String>[];
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      TextField(
+        controller: _text,
+        textCapitalization: TextCapitalization.sentences,
+        maxLength: 80,
+        decoration: InputDecoration(
+          isDense: true,
+          counterText: '',
+          hintText: 'Note (optional), e.g. Breakfast',
+          prefixIcon: Icon(Icons.notes, size: 18, color: AppColors.muted),
+          prefixIconConstraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+        ),
+        onChanged: (v) => _set(c, v),
+      ),
+      if (chips.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(top: AppSpace.xs),
+          child: Wrap(spacing: AppSpace.xs, runSpacing: 0, children: [
+            for (final n in chips)
+              ActionChip(
+                label: Text(n),
+                tooltip: 'Note: $n',
+                visualDensity: VisualDensity.compact,
+                backgroundColor: AppColors.surfaceHigh,
+                side: BorderSide(color: AppColors.outline),
+                labelStyle: AppText.small.copyWith(color: AppColors.text),
+                onPressed: () {
+                  _text.text = n;
+                  _set(c, n);
+                },
+              ),
+          ]),
+        ),
+    ]);
   }
 }
 
@@ -441,16 +519,9 @@ class _RowLink extends StatelessWidget {
       onSelected: (o) => c.setPerson(
         s,
         i,
-        PersonRef(id: o.id, name: o.title, phone: o.id == null ? null : c.app.personById(o.id)?.phone),
+        PersonRef(id: o.id, name: o.title, phone: o.phone ?? (o.id == null ? null : c.app.personById(o.id)?.phone)),
       ),
       onClear: () => c.clearPerson(s, i),
-      actions: [
-        LinkAction(
-          icon: Icons.contacts_outlined,
-          label: 'Pick from contacts',
-          run: () => _pickContact(context, c, s, i),
-        ),
-      ],
     );
   }
 }

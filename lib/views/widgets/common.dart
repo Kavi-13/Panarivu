@@ -252,7 +252,7 @@ extension EntryKindStyle on EntryKind {
         EntryKind.lent => AppColors.receivable,
         EntryKind.borrowed || EntryKind.paidBack => AppColors.warn,
       };
-  String get label => const ['Expense', 'Income', 'Repayment', 'Investment', 'Lent', 'Borrowed', 'Paid back'][index];
+  String get label => const ['Expense', 'Income', 'Repayment', 'Investment', 'Receivable', 'Payable', 'Paid back'][index];
 }
 
 /// Colour dot used in section headers and legends.

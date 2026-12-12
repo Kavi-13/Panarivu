@@ -9,6 +9,10 @@ enum EntryKind {
   paidBack, // you paid back what you owed (settles payable)
 }
 
+/// Oldest first; same-day entries in the order they were saved. Shared by every
+/// running balance (Ledger, dues) so they agree on same-day lend/repay order.
+int byDayThenId(Entry a, Entry b) => a.day != b.day ? a.day.compareTo(b.day) : (a.id ?? 0).compareTo(b.id ?? 0);
+
 extension EntryKindX on EntryKind {
   bool get needsPerson => const {EntryKind.repayment, EntryKind.lent, EntryKind.borrowed, EntryKind.paidBack}.contains(this);
   bool get needsCategory => const {EntryKind.expense, EntryKind.income, EntryKind.investment}.contains(this);

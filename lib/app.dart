@@ -9,11 +9,11 @@ import 'controllers/nav_controller.dart';
 import 'controllers/reminder_controller.dart';
 import 'core/theme.dart';
 import 'views/budgets_view.dart';
-import 'views/dashboard_view.dart';
 import 'views/home_view.dart';
 import 'views/insights_view.dart';
 import 'views/invest_view.dart';
 import 'views/lock_screen.dart';
+import 'views/people_view.dart';
 import 'views/quick_entry_view.dart';
 
 /// Follows the phone's light/dark setting with the TechInsight AI palettes.
@@ -66,7 +66,7 @@ class _BudgetAppState extends State<BudgetApp> with WidgetsBindingObserver {
       ThemePref.system => _brightness,
     };
     return MaterialApp(
-      title: 'Budget Tracker',
+      title: 'Panarivu',
       debugShowCheckedModeBanner: false,
       theme: buildTheme(b), // also points AppColors at this palette
       // Keyed so every screen rebuilds with the new palette (controllers live above, no data lost).
@@ -93,7 +93,7 @@ class _LockGate extends StatelessWidget {
   }
 }
 
-/// Bottom-nav shell: Home · Dashboard · Insights · Budgets · Invest.
+/// Bottom-nav shell: Home · Insights · Budgets · Invest · People.
 /// Also opens quick entry for the day a tapped reminder asks for.
 class AppShell extends StatefulWidget {
   const AppShell({super.key});
@@ -105,10 +105,10 @@ class AppShell extends StatefulWidget {
 class _AppShellState extends State<AppShell> {
   static const _pages = <AppTab, Widget>{
     AppTab.home: HomeView(),
-    AppTab.dashboard: DashboardView(),
     AppTab.insights: InsightsView(),
     AppTab.budgets: BudgetsView(),
     AppTab.invest: InvestView(),
+    AppTab.people: PeopleView(),
   };
 
   StreamSubscription<DateTime>? _openSub;
@@ -155,10 +155,10 @@ class _AppShellState extends State<AppShell> {
         onDestinationSelected: (i) => nav.go(AppTab.values[i]),
         destinations: const [
           NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Home'),
-          NavigationDestination(icon: Icon(Icons.bar_chart_outlined), selectedIcon: Icon(Icons.bar_chart), label: 'Dashboard'),
-          NavigationDestination(icon: Icon(Icons.lightbulb_outline), selectedIcon: Icon(Icons.lightbulb), label: 'Insights'),
+          NavigationDestination(icon: Icon(Icons.insights_outlined), selectedIcon: Icon(Icons.insights), label: 'Insights'),
           NavigationDestination(icon: Icon(Icons.pie_chart_outline), selectedIcon: Icon(Icons.pie_chart), label: 'Budgets'),
           NavigationDestination(icon: Icon(Icons.trending_up), label: 'Invest'),
+          NavigationDestination(icon: Icon(Icons.people_outline), selectedIcon: Icon(Icons.people), label: 'People'),
         ],
       ),
     );

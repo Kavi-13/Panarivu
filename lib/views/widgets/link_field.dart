@@ -2,7 +2,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../controllers/app_controller.dart';
+import '../../controllers/contacts_controller.dart';
 import '../../controllers/link_options.dart';
+import '../../data/contacts_source.dart';
 import '../../core/theme.dart';
 import '../../models/categories.dart';
 import '../../models/entry.dart';
@@ -166,8 +168,46 @@ class _LinkSearchSheetState extends State<_LinkSearchSheet> {
 
   LinkTarget get _t => widget.field.target;
 
+  /// Phone contacts (people fields only); null where the app has none (tests).
+  ContactsController? _contacts(BuildContext context, {bool listen = true}) {
+    if (_t != LinkTarget.person) return null;
+    try {
+      return Provider.of<ContactsController>(context, listen: listen);
+    } on ProviderNotFoundException {
+      return null;
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    // Loads in the background if contacts were allowed before; never asks here.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _contacts(context, listen: false)?.ensureLoaded();
+    });
+    // Back from the settings page (contacts allowed there): load without a re-open.
+    _life = AppLifecycleListener(onResume: () {
+      if (mounted) _contacts(context, listen: false)?.ensureLoaded();
+    });
+  }
+
+  late final AppLifecycleListener _life;
+
+  /// A contact becomes the existing person with that number (or name), else a new
+  /// person saved with the entry. The rest of the address book is never stored.
+  Future<void> _pickContact(PhoneContact c) async {
+    setState(() => _busy = true);
+    try {
+      final ref = await context.read<AppController>().personFromContact(c.name, c.phone);
+      if (mounted) _pick(LinkOption(id: ref.id, title: ref.name, phone: ref.phone));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   @override
   void dispose() {
+    _life.dispose();
     _query.dispose();
     super.dispose();
   }
@@ -251,6 +291,8 @@ class _LinkSearchSheetState extends State<_LinkSearchSheet> {
     final canCreate = q.isEmpty || !app.linkExists(_t, q);
     final selected = widget.field.value;
     final isPerson = _t == LinkTarget.person;
+    final contacts = _contacts(context);
+    final fromContacts = contacts?.search(q, app.people) ?? const <PhoneContact>[];
 
     return FractionallySizedBox(
       heightFactor: 0.9,
@@ -315,6 +357,34 @@ class _LinkSearchSheetState extends State<_LinkSearchSheet> {
                     subtitle: o.subtitle.isEmpty ? null : Text(o.subtitle, style: AppText.label),
                     trailing: o.title == selected ? Icon(Icons.check, color: AppColors.accent) : null,
                     onTap: _busy ? null : () => _pick(o),
+                  ),
+                if (fromContacts.isNotEmpty) ...[
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(AppSpace.lg, AppSpace.md, AppSpace.lg, AppSpace.xs),
+                    child: Text('FROM CONTACTS', style: AppText.label.copyWith(fontWeight: FontWeight.w700, letterSpacing: .4)),
+                  ),
+                  for (final c in fromContacts)
+                    ListTile(
+                      leading: CircleAvatar(backgroundColor: AppColors.surfaceHigh, child: Icon(Icons.person_outline, color: AppColors.textSoft)),
+                      title: Text(c.name, style: AppText.rowLabel.copyWith(color: AppColors.text)),
+                      subtitle: Text(c.phone, style: AppText.label),
+                      trailing: Text('Add', style: AppText.label.copyWith(color: AppColors.accent, fontWeight: FontWeight.w600)),
+                      onTap: _busy ? null : () => _pickContact(c),
+                    ),
+                ],
+                if (contacts != null && contacts.status == ContactsStatus.denied)
+                  ListTile(
+                    leading: Icon(Icons.contacts_outlined, color: AppColors.accent),
+                    title: Text(contacts.refused ? 'Contacts are off · open settings to allow' : 'Allow contacts to search them here',
+                        style: AppText.rowLabel.copyWith(color: AppColors.accent)),
+                    subtitle: Text(contacts.refused ? 'Permissions → Contacts → Allow, then come back' : 'Only the person you pick is saved',
+                        style: AppText.label),
+                    onTap: _busy ? null : contacts.allow,
+                  ),
+                if (contacts != null && contacts.status == ContactsStatus.loading)
+                  Padding(
+                    padding: const EdgeInsets.all(AppSpace.md),
+                    child: Text('Loading contacts…', style: AppText.small, textAlign: TextAlign.center),
                   ),
                 if (showSuggestions)
                   Padding(

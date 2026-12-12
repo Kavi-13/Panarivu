@@ -32,7 +32,10 @@ class LinkOption {
   final String title;
   final String subtitle;
   final int uses; // entries in the loaded 14 months (for "recent first")
-  const LinkOption({this.id, required this.title, this.subtitle = '', this.uses = 0});
+
+  /// A person's number (picked from contacts, or already saved).
+  final String? phone;
+  const LinkOption({this.id, required this.title, this.subtitle = '', this.uses = 0, this.phone});
 }
 
 /// Ready-to-render link-field data. Views only display these; all sums are here.

@@ -2,7 +2,8 @@ import 'package:flutter/foundation.dart';
 
 import '../models/insights.dart';
 
-enum AppTab { home, dashboard, insights, budgets, invest }
+/// Bottom tabs, in order. Dashboard lives inside Insights (Overview / Mindset tabs).
+enum AppTab { home, insights, budgets, invest, people }
 
 /// Which bottom tab is open. Separate from data so tab switches don't reload anything.
 class NavController extends ChangeNotifier {
@@ -15,8 +16,7 @@ class NavController extends ChangeNotifier {
   }
 
   /// Insight buttons map to tabs here, so views don't decide navigation rules.
-  /// Returns true when the action needs the People screen (pushed, not a tab).
-  bool handle(InsightAction a) {
+  void handle(InsightAction a) {
     switch (a) {
       case InsightAction.budgets:
         go(AppTab.budgets);
@@ -25,10 +25,9 @@ class NavController extends ChangeNotifier {
       case InsightAction.home:
         go(AppTab.home);
       case InsightAction.people:
-        return true;
+        go(AppTab.people);
       case InsightAction.none:
         break;
     }
-    return false;
   }
 }

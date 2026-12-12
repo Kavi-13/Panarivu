@@ -2,17 +2,21 @@ import 'package:flutter/foundation.dart';
 
 import '../core/format.dart';
 import '../data/repository.dart';
+import '../models/settlement.dart';
+import '../models/notes.dart';
 import '../models/bulk_split.dart';
 import '../models/categories.dart';
 import '../models/entry.dart';
 import '../models/insights.dart';
 import '../models/investment_summary.dart';
+import '../models/dues.dart';
 import '../models/ledger.dart';
 import '../models/mindset/mindset_insights.dart';
 import '../models/mindset/score.dart';
 import '../models/month_summary.dart';
 import '../models/split.dart';
 import '../models/upi.dart';
+import 'quick_entry_controller.dart' show PersonRef;
 
 /// App appearance: follow the phone, or force light / dark.
 enum ThemePref { system, light, dark }
@@ -237,6 +241,99 @@ class AppController extends ChangeNotifier {
 
   Person? personById(int? id) => id == null ? null : people.where((p) => p.id == id).firstOrNull;
 
+  // ---- people ----
+  Person? _sameName(String name, {int? except}) =>
+      people.where((p) => p.id != except && p.name.trim().toLowerCase() == name.trim().toLowerCase()).firstOrNull;
+
+  static String? _phoneOrNull(String? phone) => phone == null || phone.trim().isEmpty ? null : phone.trim();
+
+  /// Adds a person from the People tab. The name must be new (any case).
+  Future<Person> addPerson(String name, {String? phone}) async {
+    final n = name.trim();
+    if (n.isEmpty) throw ArgumentError('Enter a name');
+    if (_sameName(n) != null) throw ArgumentError('$n is already in People');
+    final p = await repo.addPerson(Person(name: n, phone: _phoneOrNull(phone)));
+    await load();
+    return p;
+  }
+
+  /// Renames a person or changes their phone (WhatsApp) number.
+  Future<void> updatePerson(int id, {required String name, String? phone}) async {
+    final n = name.trim();
+    if (n.isEmpty) throw ArgumentError('Enter a name');
+    if (_sameName(n, except: id) != null) throw ArgumentError('$n is already in People');
+    await repo.updatePerson(Person(id: id, name: n, phone: _phoneOrNull(phone)));
+    await load();
+  }
+
+  /// A contact picked from the phone, as a person for an entry.
+  /// Same WhatsApp number → that person. Same name → that person only when the numbers
+  /// agree or one side has none (their missing number is filled in). Same name with a
+  /// different number is someone else: a new person, told apart by the number's end.
+  Future<PersonRef> personFromContact(String name, String? phone) async {
+    final n = name.trim();
+    final ph = _phoneOrNull(phone);
+    final wa = whatsappNumber(ph);
+    final byNumber = wa == null ? null : people.where((p) => whatsappNumber(p.phone) == wa).firstOrNull;
+    if (byNumber != null) return PersonRef(id: byNumber.id, name: byNumber.name, phone: byNumber.phone);
+    final byName = _sameName(n);
+    if (byName == null) return PersonRef(name: n, phone: ph);
+    final theirs = _phoneOrNull(byName.phone);
+    if (theirs == null && ph != null) {
+      await updatePerson(byName.id!, name: byName.name, phone: ph);
+      return PersonRef(id: byName.id, name: byName.name, phone: ph);
+    }
+    if (theirs == null || ph == null) return PersonRef(id: byName.id, name: byName.name, phone: theirs);
+    final digits = ph.replaceAll(RegExp(r'\D'), '');
+    final tag = digits.length > 4 ? digits.substring(digits.length - 4) : digits;
+    return PersonRef(name: '$n ($tag)', phone: ph);
+  }
+
+  /// Lent / repaid / borrowed / paid back entries with this person, newest first.
+  List<Entry> entriesOfPerson(int id) => [..._ledgerEntries.where((e) => e.personId == id)]
+    ..sort((a, b) => a.day != b.day ? b.day.compareTo(a.day) : (b.id ?? 0).compareTo(a.id ?? 0));
+
+  /// The lines behind what [id] owes you now (for the WhatsApp reminder).
+  DueStatement dueStatementOf(int id) => DueStatement.of(personById(id) ?? Person(id: id, name: 'Friend'), _ledgerEntries);
+
+  /// Whole days since [b]'s current receivable started (0 = today), or null.
+  int? daysOwing(PersonBalance b) => b.openSinceDay == null ? null : dayKey(today) - b.openSinceDay!;
+
+  /// People who owe you, largest first.
+  List<PersonBalance> get owingYou => [...ledger.balances.where((b) => b.owesYou > 0)]..sort((a, b) => b.owesYou.compareTo(a.owesYou));
+
+  /// The person who has owed you the longest, or null.
+  PersonBalance? get oldestOwing => ledger.balances
+      .where((b) => b.owesYou > 0 && b.openSinceDay != null)
+      .fold<PersonBalance?>(null, (best, b) => best == null || b.openSinceDay! < best.openSinceDay! ? b : best);
+
+  /// "Got paid" / "I paid" on a person (see [Settlement.entries]).
+  Future<void> settle({
+    required int personId,
+    required bool theyPay,
+    required int amountPaise,
+    required DateTime on,
+    String note = '',
+    ExtraIs? extraIs,
+    DateTime? earlierOn,
+    String earlierNote = '',
+  }) {
+    final b = ledger.of(personId);
+    final open = (theyPay ? b?.owesYou : b?.youOwe) ?? 0;
+    final entries = Settlement.entries(
+      theyPay: theyPay,
+      personId: personId,
+      amountPaise: amountPaise,
+      openPaise: open,
+      day: dayKey(on),
+      note: note,
+      extraIs: extraIs,
+      earlierDay: earlierOn == null ? null : dayKey(earlierOn),
+      earlierNote: earlierNote,
+    );
+    return saveEntries(entries, const []);
+  }
+
   Future<void> saveEntries(List<Entry> entries, List<Person> newPeople) async {
     await repo.saveEntries(entries, newPeople: newPeople);
     if (entries.isNotEmpty) await repo.setNoSpend(entries.first.day, false);
@@ -437,6 +534,17 @@ class AppController extends ChangeNotifier {
 
   /// Entries loaded for the last 14 months (for "recently used" ordering in link fields).
   List<Entry> get loadedEntries => _trendEntries;
+
+  /// Notes used before with [category] (or [personId]), most used first: one tap
+  /// for "Breakfast" under Food & groceries, "Amma's Jio" under Mobile recharge.
+  List<String> noteSuggestionsFor({String? category, int? personId, int limit = 5}) {
+    final seen = <int>{};
+    final all = [
+      for (final e in [..._trendEntries, ..._ledgerEntries])
+        if (e.id == null || seen.add(e.id!)) e,
+    ];
+    return noteSuggestions(all, category: category, personId: personId, limit: limit);
+  }
 
   List<BudgetCategory> mastersOf(MasterType t) => masters.where((c) => c.type == t).toList();
   List<BudgetCategory> activeMastersOf(MasterType t) => masters.where((c) => c.type == t && !c.archived).toList();

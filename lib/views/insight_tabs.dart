@@ -11,71 +11,26 @@ import 'widgets/common.dart';
 import 'widgets/data_table_sheet.dart';
 import 'widgets/mindset_metric_card.dart';
 import 'widgets/mindset_score_card.dart';
-import 'widgets/month_bar.dart';
 
-/// Two tabs for the viewed month: "Overview" (KPIs and charts for the month and the
-/// 3 / 6 months ending at it) and "Mindset analysis" (the 14 money-mindset checks).
-class DashboardView extends StatefulWidget {
-  const DashboardView({super.key});
-
-  /// Selected inner tab (0 Overview, 1 Mindset analysis). Other screens set it to
-  /// deep-link, e.g. Insights → "See all 14 checks".
-  static final section = ValueNotifier<int>(0);
-
+/// Insights → "Overview": KPIs and charts for the viewed month and the 3 / 6 months
+/// ending at it.
+class OverviewTab extends StatefulWidget {
+  const OverviewTab({super.key});
   @override
-  State<DashboardView> createState() => _DashboardViewState();
+  State<OverviewTab> createState() => _OverviewTabState();
 }
 
-class _DashboardViewState extends State<DashboardView> with SingleTickerProviderStateMixin {
+class _OverviewTabState extends State<OverviewTab> with AutomaticKeepAliveClientMixin {
   static const _periods = [(1, 'Month'), (3, '3 months'), (6, '6 months')];
   int _months = 1;
-  MindsetFilter _filter = MindsetFilter.all;
-  late final TabController _tabs =
-      TabController(length: 2, vsync: this, initialIndex: DashboardView.section.value.clamp(0, 1));
 
   @override
-  void initState() {
-    super.initState();
-    DashboardView.section.addListener(_fromOutside);
-    _tabs.addListener(() => DashboardView.section.value = _tabs.index);
-  }
-
-  void _fromOutside() {
-    final i = DashboardView.section.value.clamp(0, 1);
-    if (_tabs.index != i) _tabs.animateTo(i);
-  }
-
-  @override
-  void dispose() {
-    DashboardView.section.removeListener(_fromOutside);
-    _tabs.dispose();
-    super.dispose();
-  }
+  bool get wantKeepAlive => true;
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final app = context.watch<AppController>();
-    return Scaffold(
-      appBar: const MonthAppBar(),
-      body: Column(children: [
-        TabBar(
-          controller: _tabs,
-          labelColor: AppColors.text,
-          unselectedLabelColor: AppColors.muted,
-          indicatorColor: AppColors.accent,
-          dividerColor: AppColors.hairline,
-          labelStyle: AppText.rowLabel.copyWith(fontWeight: FontWeight.w600),
-          unselectedLabelStyle: AppText.rowLabel,
-          tabs: const [Tab(text: 'Overview'), Tab(text: 'Mindset analysis')],
-        ),
-        Expanded(
-          child: TabBarView(controller: _tabs, children: [_overview(app), _mindset(app)]),
-        ),
-      ]),
-    );
-  }
-
-  Widget _overview(AppController app) {
     final s = app.summary;
     final p = app.periodTotals(_months);
     final kept = p.keptRatio;
@@ -120,7 +75,25 @@ class _DashboardViewState extends State<DashboardView> with SingleTickerProvider
     );
   }
 
-  Widget _mindset(AppController app) {
+}
+
+/// Insights → "Mindset": the 14 money-mindset checks with a filter.
+class MindsetTab extends StatefulWidget {
+  const MindsetTab({super.key});
+  @override
+  State<MindsetTab> createState() => _MindsetTabState();
+}
+
+class _MindsetTabState extends State<MindsetTab> with AutomaticKeepAliveClientMixin {
+  MindsetFilter _filter = MindsetFilter.all;
+
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    final app = context.watch<AppController>();
     final checks = [for (final r in app.mindsetChecks) if (_filter.matches(r)) r];
     return ScreenList(
       onRefresh: app.load,

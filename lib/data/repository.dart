@@ -31,6 +31,12 @@ abstract class BudgetRepository {
 
   Future<List<Person>> people();
 
+  /// Creates a person (name required, phone optional) and returns it with its id.
+  Future<Person> addPerson(Person person);
+
+  /// Changes a person's name / phone. Throws [StateError] for an unknown id.
+  Future<void> updatePerson(Person person);
+
   // ---- master data: expense categories, income sources, investment types ----
   /// All master records of every type, archived included, ordered by name.
   Future<List<BudgetCategory>> categories();

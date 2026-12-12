@@ -94,9 +94,9 @@ class _LockScreenState extends State<LockScreen> {
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: AppSpace.xl, vertical: AppSpace.xl),
                 child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                  Image.asset('assets/brand/ta_mark.png', width: 64, height: 64, semanticLabel: 'Techinsight AI logo'),
+                  Image.asset('assets/brand/mark.png', width: 72, height: 72, semanticLabel: 'Panarivu logo'),
                   const SizedBox(height: AppSpace.lg),
-                  Text('Budget Tracker is locked', style: AppText.cardTitle.copyWith(fontSize: 20)),
+                  Text('Panarivu is locked', style: AppText.cardTitle.copyWith(fontSize: 20)),
                   const SizedBox(height: AppSpace.xs),
                   Text('Enter your PIN', style: AppText.small),
                   const SizedBox(height: AppSpace.xl),
@@ -148,7 +148,7 @@ class _LockScreenState extends State<LockScreen> {
 }
 
 /// Runs [action] (file picker, share sheet, save dialog) without the app lock
-/// treating the trip to another app as leaving Budget Tracker.
+/// treating the trip to another app as leaving Panarivu.
 Future<T> outsideApp<T>(BuildContext context, Future<T> Function() action) {
   final lock = context.read<LockController?>();
   return lock == null ? action() : lock.whileExternal(action);

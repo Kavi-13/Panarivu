@@ -81,6 +81,20 @@ class MemoryRepository implements BudgetRepository {
       [..._people]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 
   @override
+  Future<Person> addPerson(Person person) async {
+    final p = Person(id: _nextPerson++, name: person.name, phone: person.phone);
+    _people.add(p);
+    return p;
+  }
+
+  @override
+  Future<void> updatePerson(Person person) async {
+    final i = _people.indexWhere((p) => p.id == person.id);
+    if (person.id == null || i < 0) throw StateError('No person with id ${person.id}');
+    _people[i] = person;
+  }
+
+  @override
   Future<List<BudgetCategory>> categories() async =>
       [..._categories]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 

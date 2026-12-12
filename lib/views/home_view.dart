@@ -9,7 +9,6 @@ import '../core/format.dart';
 import '../core/theme.dart';
 import 'bulk_entry_view.dart';
 import 'settings_view.dart';
-import 'people_view.dart';
 import 'expense_sheet.dart';
 import 'pay_view.dart';
 import 'quick_entry_view.dart';
@@ -136,8 +135,7 @@ class HomeView extends StatelessWidget {
 
   static String _people(int n) => n == 1 ? '1 person' : '$n people';
 
-  static void _openPeople(BuildContext context) =>
-      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const PeopleView()));
+  static void _openPeople(BuildContext context) => context.read<NavController>().go(AppTab.people);
 }
 
 /// Small reminder to download a backup: never backed up, or not for 2 weeks.

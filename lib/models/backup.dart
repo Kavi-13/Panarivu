@@ -108,13 +108,13 @@ class BackupCodec {
       throw const BackupError(BackupErrorKind.notJson, 'This file is not a backup (it could not be read as JSON).');
     }
     if (root is! Map<String, Object?> || root['app'] != app) {
-      throw const BackupError(BackupErrorKind.notBackup, 'This file is not a Budget Tracker backup.');
+      throw const BackupError(BackupErrorKind.notBackup, 'This file is not a Panarivu backup.');
     }
     final f = root['format'];
     if (f is! int || f != format) {
       throw BackupError(BackupErrorKind.unsupportedFormat,
           f is int && f > format
-              ? 'This backup was made by a newer version of Budget Tracker. Update the app, then restore.'
+              ? 'This backup was made by a newer version of Panarivu. Update the app, then restore.'
               : 'This backup format is not supported.');
     }
     final schema = root['schema'];
@@ -123,7 +123,7 @@ class BackupCodec {
     }
     if (schema > maxSchema) {
       throw const BackupError(BackupErrorKind.newerSchema,
-          'This backup was made by a newer version of Budget Tracker. Update the app, then restore.');
+          'This backup was made by a newer version of Panarivu. Update the app, then restore.');
     }
     final exportedAt = DateTime.tryParse(root['exportedAt'] is String ? root['exportedAt'] as String : '');
     if (exportedAt == null) throw _bad('exportedAt', 'missing or not a date');

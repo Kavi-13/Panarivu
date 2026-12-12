@@ -465,8 +465,9 @@ void main() {
       final people = await repo.people();
       expect(people.map((p) => p.name), ['Asha', 'Ravi Kumar']);
       final asha = app.ledger.balances.firstWhere((b) => b.person.name == 'Asha');
-      expect(asha.owesYou, rs(300));
-      expect(asha.youOwe, rs(200));
+      // Lent 300 and borrowed 200 net to Asha owing 100.
+      expect(asha.owesYou, rs(100));
+      expect(asha.youOwe, 0);
     });
 
     test('repayment against an existing person reduces owesYou', () async {
@@ -615,16 +616,17 @@ void main() {
       nav.addListener(() => count++);
       nav.go(AppTab.home);
       expect(count, 0);
-      expect(nav.handle(InsightAction.budgets), isFalse);
+      nav.handle(InsightAction.budgets);
       expect(nav.tab, AppTab.budgets);
-      expect(nav.handle(InsightAction.invest), isFalse);
+      nav.handle(InsightAction.invest);
       expect(nav.tab, AppTab.invest);
-      expect(nav.handle(InsightAction.people), isTrue);
-      expect(nav.tab, AppTab.invest);
-      expect(nav.handle(InsightAction.home), isFalse);
+      nav.handle(InsightAction.people);
+      expect(nav.tab, AppTab.people);
+      nav.handle(InsightAction.home);
       expect(nav.tab, AppTab.home);
-      expect(nav.handle(InsightAction.none), isFalse);
-      expect(count, 3);
+      nav.handle(InsightAction.none);
+      expect(nav.tab, AppTab.home);
+      expect(count, 4);
     });
   });
 }

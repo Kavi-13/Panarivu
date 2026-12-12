@@ -56,3 +56,6 @@ android/keys/
 *.jks
 *.keystore
 android/build/
+
+# Release APKs handed to the phone (never commit binaries)
+*.apk
