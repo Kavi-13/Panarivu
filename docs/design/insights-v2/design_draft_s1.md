@@ -112,9 +112,9 @@ only when cash left cannot cover the remaining days.
 
 *   **Given**: the feed has five suggestions.
 *   **When**: the owner taps "More (5)".
-*   **Then**: the five suggestions appear as one-line rows with their level; tapping a row shows
-    the full text, "Why?" and its action button; the 14 checks and the score are on the same
-    expanded view.
+*   **Then**: a "This month in detail" page opens with the five suggestions as full cards (tag,
+    text, "Why?", action button), then the score and "See all 14 checks"; back returns to the tab
+    at the same scroll position.
 
 ### CUJ 4: A past month
 
@@ -140,8 +140,8 @@ only when cash left cannot cover the remaining days.
                                               ▼
    Insights → This month:  [Headline] [Four numbers] [Top 5 categories] [Goals slot*] [More (N)]
                                                                    * hidden until S2
-   More (N):  suggestion rows (from app.insights, minus cash_left) → tap → full card
-              (title, body, Why?, action) · score card · "See all 14 checks"
+   More (N) ─► "This month in detail" page: full suggestion cards (app.insights minus
+              cash_left: tag, title, body, Why?, action) · score card · "See all 14 checks"
 ```
 
 ### The headline rule (new spec section M7, written before the code)
@@ -179,7 +179,7 @@ A pure function of the existing `MonthSummary`. Amounts in paise; "per day" uses
 | Four numbers | `MonthSummary` income, spent, invested, left | Replaces `_IncomeSplitCard`; the split bar stays as a thin strip under the numbers |
 | Where the money went | `CategoryCard` (existing, `insight_tabs.dart`) | Shows the top 5; "Show all N" expands in place |
 | Goals slot | nothing in S1 | Reserved position, not rendered |
-| More (N) | `app.insights` minus `cash_left`, `MindsetScoreCard(compact)`, link to Mindset tab | See decision T1 |
+| More (N) | `app.insights` minus `cash_left`, `MindsetScoreCard(compact)`, link to Mindset tab | One row; opens the "This month in detail" page (T1) |
 
 **Removed from this tab:** the "N things for {month}" summary card with `monthInOneLine`, the five
 inline insight cards, and the payday chip (Q3; Payday stays in Settings).
@@ -187,18 +187,14 @@ inline insight cards, and the payday chip (Q3; Payday stays in Settings).
 **Unchanged:** `MindsetInsights.feed` ranking and its cap of 5, the Trends and Mindset tabs, Home
 (pending Q1), all models other than the new `MonthHeadline`, storage and backups.
 
-### Decision T1 (open): how "More (N)" opens
+### Decision T1 (decided: separate screen)
 
-*   **Option A: expand in place.** "More (5)" is a collapsible section at the bottom of the tab
-    (the existing `CollapsibleSection` widget). Rows are one line each; tapping a row expands that
-    row to the full card. Keeps the user on one screen; the tab gets long when opened; scroll
-    position stays.
-*   **Option B: a separate screen.** "More (5)" opens a new page listing the suggestions as full
-    cards, then the score and the 14-checks link. The tab itself never grows; one extra back tap;
-    the full cards keep their current design unchanged.
-*   **Option C: a bottom sheet.** "More (5)" slides up a sheet with one-line rows; tapping a row
-    opens the full card inside the sheet. Fast to dismiss; sheets with long scrolling content can be
-    awkward on small phones and with the keyboard-free gestures some phones use.
+"More (N)" opens a new page, **"This month in detail"**, pushed with the normal back
+navigation. It shows the suggestions as full cards in their current design (tag, title, body,
+"Why?", action button), then the compact score card, then "See all 14 checks" (switches to the
+Mindset tab). The This month tab itself never grows. Rejected by author: expand in place (the tab
+gets long, which is the clutter S1 removes) and bottom sheet (long sheets are awkward on small
+phones).
 
 ### Failure cases
 
