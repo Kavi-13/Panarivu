@@ -74,6 +74,17 @@
             <action android:name="android.intent.action.SEND"/>
             <data android:mimeType="image/png"/>
         </intent>
+        <!-- Known UPI apps, for those that don't answer the upi://pay query (MainActivity.KNOWN_UPI_APPS). -->
+        <package android:name="net.one97.paytm"/>
+        <package android:name="com.phonepe.app"/>
+        <package android:name="com.google.android.apps.nbu.paisa.user"/>
+        <package android:name="in.org.npci.upiapp"/>
+        <package android:name="com.dreamplug.androidapp"/>
+        <package android:name="in.amazon.mShop.android.shopping"/>
+        <package android:name="com.mobikwik_new"/>
+        <package android:name="com.freecharge.android"/>
+        <package android:name="com.naviapp"/>
+        <package android:name="money.jupiter"/>
         <!-- WhatsApp reminders: open a chat with the message typed in. -->
         <package android:name="com.whatsapp"/>
         <package android:name="com.whatsapp.w4b"/>
