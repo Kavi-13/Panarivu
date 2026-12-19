@@ -65,9 +65,9 @@ Target user: salaried people in India who pay mostly by UPI, starting with the o
    reviewed yearly. The app stays deterministic; nothing names a fund or says buy or sell
    (inventive catalyst, structural).
 5. **Offline privacy vs. a live gold rate.** The fetch sits behind a small interface, sends a plain
-   request with no identifiers, keeps the last good rate, and never blocks goal maths. But no
-   reviewer could name a free, keyless, licensed Indian gold-rate source (design critic,
-   implementation readiness). **This decision is reopened below.**
+   request with no identifiers, keeps the last good rate, and never blocks goal maths. No free,
+   licensed source exists; the owner's choice (Goodreturns) allows personal, non-commercial use
+   only, so version 1 opens the page for the user and takes their entry (D1).
 
 ### Problems in the concept as written
 
@@ -148,18 +148,33 @@ Settings, where it already exists).
 3. S3: Gold and land targets with manual rate entry.
 4. S4: Month plan keep amount + month-end question.
 5. S5: Viewpoints.
-6. S6: Online gold rate (only if a source is settled).
+6. S6: Automatic gold rate, only with written permission or a licensed feed (D1).
 
-**Decisions for the owner (open):**
-* **D1. Gold rate in version 1.** The owner chose an optional online fetch. Three reviewers say
-  ship manual-only first, because no free, keyless, licensed source has been found. Proposal:
-  manual first (S3), fetch later (S6) once a source is named and its terms checked.
-* **D2. The headline number.** Limit left per day, or cash left per day, or the lower of the two.
-  Proposal: the lower of the two, labelled so it is clear which.
-* **D3. The 60th goal.** Is the ₹1,00,000 in addition to the 8 g of gold, or does it cover the
-  gold? And may the app suggest a smaller fix (6 g, or a later date) when it doesn't fit?
-* **D4. One category, two goals.** Allow it with a split (for example 50/50), or one goal per
-  category. Proposal: one goal per category in version 1 (simpler, no double counting).
+**Decisions made in round 2 (2026-12-19):**
+* **D1. Gold rate.** The owner named Goodreturns, Coimbatore
+  (`https://www.goodreturns.in/gold-rates/coimbatore.html`). Checked: the page is server-rendered
+  (19 Dec 2026: 24K ₹12,748/g, 22K ₹11,685/g, 18K ₹9,560/g) and robots.txt allows it, **but**
+  Greynium's terms of service allow content use "only for your own personal, non-commercial use"
+  and forbid copying or exploiting it "without the prior written authorization of Greynium". An
+  app that fetches it automatically for every user would break those terms. **Version 1:** a
+  "Check today's rate" button opens that page in the browser, plus quick entry of the 22K/24K rate
+  (stored with the date; nudge when older than 7 days). **Later:** automatic fetch only with
+  written permission from Greynium or a licensed paid feed, behind a `GoldRateSource` interface.
+* **D2. Headline number.** The lower of *limit left per day* and *cash left per day*, labelled
+  with which one it is.
+* **D3. The 60th goal** has two targets: ₹1,00,000 cash **plus** 8 g gold. At today's
+  Coimbatore rate: 22K jewellery ≈ ₹93,480 gold + ~12% making charges (assumed, editable) + 3% GST
+  ≈ ₹1,07,800; 24K coin ≈ ₹1,01,980 + 3% GST ≈ ₹1,05,000. Whole goal ≈ ₹2.05–2.08 lakh, about
+  **₹18,900 a month for 11 months** at 0% return, before any gold price change (show ±15%).
+  December's cash left after the SIP was ₹151, so the app must show the gap and the nearest fixes
+  on day one.
+* **D4. Shared money.** One investment category (for example "Marriage") may fund several goals
+  or several targets. Rule proposed: when a category feeds more than one goal, each goal gets a
+  share % the owner sets (default: in proportion to each goal's remaining rupee need); inside one
+  goal with two targets, contributions fill the targets in proportion to their rupee needs. Grams
+  bought (optional field) count directly toward a gram target.
+
+**Still open:**
 * **D5. Viewpoints' names.** "Guardian, Builder, Conscious Spender, Traditional" or plain names
   such as "Safety first, Grow it, Spend on what matters, Gold and family".
 
