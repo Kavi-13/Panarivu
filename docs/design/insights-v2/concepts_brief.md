@@ -174,9 +174,13 @@ Settings, where it already exists).
   goal with two targets, contributions fill the targets in proportion to their rupee needs. Grams
   bought (optional field) count directly toward a gram target.
 
-**Still open:**
-* **D5. Viewpoints' names.** "Guardian, Builder, Conscious Spender, Traditional" or plain names
-  such as "Safety first, Grow it, Spend on what matters, Gold and family".
+* **D1 (final).** Manual entry now. The owner asked about web scraping; scraping is the copying
+  Greynium's terms forbid, so it is out. Version 1: "Check today's rate" opens the Goodreturns
+  Coimbatore page in the browser, the owner types the 22K/24K rate, the app stores it with the date.
+* **D5. Viewpoints' names (Tamil-flavoured, English subtitle):** Kaaval (காவல், protect: safety
+  first) · Valarchi (வளர்ச்சி, grow: pay yourself first) · Mathippu (மதிப்பு, value: spend on what
+  matters; chosen over "Thevai", need, because the philosophy is about value) · Paarambariyam
+  (பாரம்பரியம், tradition: gold, land, family, festivals).
 
 **Decided already (carried forward):** Insights order (spend today → month flow → goals);
 viewpoints as one verdict + dissent with all four behind a tap; investments separate from the
