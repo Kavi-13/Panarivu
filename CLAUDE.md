@@ -45,3 +45,7 @@ These are standing requirements from the owner. Follow them in every change.
 - Flutter 3.50 (SDK at /opt/flutter). Material widgets come from
   `import 'package:material_ui/material_ui.dart';` — `package:flutter/material.dart` is deprecated.
 - Run tools with `export PATH=/opt/flutter/bin:$PATH ANDROID_HOME=/opt/android-sdk`.
+
+## Session handoff
+- New chat? Read `docs/HANDOFF.md` first: owner's standing rules (Kavi-13 authorship with no
+  Claude trailers, never commit signing keys, no PR unless asked), current version, open work.

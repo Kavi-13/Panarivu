@@ -1,0 +1,57 @@
+# Panarivu: handoff for a new chat session
+
+Read this first, then `CLAUDE.md`. Last updated 2026-12-19, version 1.10.2.
+
+## Owner's standing rules (always)
+
+* **Commits:** author `Kavi-13 <prkaviraj25@gmail.com>`. **No** `Co-Authored-By`, Claude or
+  session trailers in commits or PRs ("not even as co-author").
+* **Never commit** `android/key.properties`, `android/keys/`, `*.jks`, `*.keystore`,
+  `release/signing-key-backup.zip`. Release cert SHA-256 starts `7786bf0e…`; every APK must be
+  signed with it so installs update in place.
+* **No PR unless asked.** APKs (`*.apk`, gitignored) are copied to the repo root as
+  `Panarivu-<version>-arm64.apk` and sent to the owner.
+* Be brutally honest, research before claiming, end each task with Completed / Changes /
+  Verification / Pending / Next steps.
+* **Token budget:** batch edits, read line ranges, few subagents. Full Goldfish (EGM) review only
+  for risky slices; one combined reviewer otherwise. Prefer starting a fresh chat per slice.
+
+## Build and test
+
+```bash
+export PATH=/opt/flutter/bin:$PATH ANDROID_HOME=/opt/android-sdk
+flutter analyze && flutter test            # 716 tests at 1.10.2
+flutter build apk --release --split-per-abi --split-debug-info=build/debug-info
+```
+
+Screenshots: `flutter test tool/screenshots/screens_test.dart --update-goldens` (out/ is gitignored;
+`--plain-name december` renders the owner's real December month).
+
+## What shipped (branch `feature/month-money`)
+
+| Version | What |
+|---|---|
+| 1.9.0 | Home "Left" tile; Insights This month tab; auto limit from income (spec M1–M2); cash-left, pace, spend-share rules (M3–M5); spend alerts 50/75/90/100% + pace (M6); Excel export; review fixes |
+| 1.10.0 | S1 calmer This month: headline = lower of limit/cash per day (M7, `lib/models/month_headline.dart`), More (N) → detail page, Home uses the same headline |
+| 1.10.1 | Paytm, PhonePe and other known UPI apps listed by package (`MainActivity.KNOWN_UPI_APPS` + `<queries>`) |
+| 1.10.2 | Step-by-step box before opening a gallery-route app (Paytm refuses shared QR images) |
+
+Also on the branch: CI release workflow (`.github/workflows/android.yml`, needs 4 signing
+secrets), README with marketing, team brief (`docs/marketing/team-brief/`), product context
+(`.agents/product-marketing.md`).
+
+## Design work in progress (`docs/design/insights-v2/`)
+
+* `concepts_brief.md`: decisions D1–D5. Gold rate is **manual** (Goodreturns terms forbid
+  copying; open the page + type the rate). Viewpoint names: Kaaval, Valarchi, Mathippu,
+  Paarambariyam. One category may fund several goals with shares.
+* `design_draft_s1.md`: S1 design (shipped); "Review Resolutions" section wins.
+* `HANDOFF.md` there: next slices S2 goals (rupees, schema v7, backup tables optional on decode),
+  S3 gold/land, S4 month plan + month-end question, S5 viewpoints, S6 gold fetch (needs permission).
+
+## Open with the owner
+
+* Merge the PR for this branch; add CI signing secrets.
+* Payment confirmation: owner asked about Gmail scraping + a Reconcile screen (see chat of
+  2026-12-19; recommendation recorded in `docs/design/reconcile-notes.md`).
+* SMS research: `docs/research_sms_and_statement_import.md`.
