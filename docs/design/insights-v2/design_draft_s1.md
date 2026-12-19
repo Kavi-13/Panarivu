@@ -203,3 +203,28 @@ phones).
 *   Very long category or suggestion titles: one line with ellipsis, full text on tap.
 *   Dark mode: tones use the existing `InsightLevel.color` palette getters (theme-safe per
     `CLAUDE.md`).
+
+## Alternatives Considered
+
+*   **Headline from the limit only** (what Home shows today). Rejected by author (D2): on a month
+    like December the auto limit, built from expected income, can show room while cash left is
+    ₹151, so the headline would point to money the owner doesn't have.
+*   **Headline from cash left only.** Rejected by author (D2): it ignores the owner's budgets and
+    the 10% cash buffer in the auto limit, so on a normal month it overstates what is safe.
+*   **Keep the five suggestion cards inline, just shorter.** Rejected: five equal-weight items with
+    tags and buttons still compete for attention; the screen budget (G3) is the fix, not smaller
+    cards.
+*   **Drop the suggestions from Insights entirely.** Rejected: the suggestions and their "Why?"
+    explanations carry the research-backed rules (spec A1–A14, M3–M5); they move one tap away
+    (G4) instead of disappearing.
+*   **"More (N)" expanded in place.** Rejected by author (T1): the tab gets long when opened, which
+    is the clutter S1 removes.
+*   **"More (N)" as a bottom sheet.** Rejected by author (T1): long scrolling sheets are awkward on
+    small phones.
+*   **Ship goals, viewpoints and the month plan in the same release as the layout.** Rejected in
+    the brainstorm (all seven reviewers): goals need a database and backup change (schema v7) and
+    viewpoints have the weakest evidence; the layout fix needs neither and solves the owner's top
+    complaint, so it ships first and alone.
+*   **Four separate advisor engines** (relevant to the reserved screen space, built in S5).
+    Rejected in the brainstorm: they mostly repeat checks A1–A14; viewpoints will regroup existing
+    results and appear only when they change the action.
