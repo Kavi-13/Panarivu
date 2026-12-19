@@ -41,11 +41,13 @@ MonthSummary summaryOf(List<Entry> entries, {DateTime? today, int autoLimit = 0,
 
 void main() {
   group('MonthMoney (spec M1, M2)', () {
-    test('expected income: max of this month and the median of the last 3 with income', () {
+    test('expected income: this month; the recent median only before any income is logged', () {
       expect(MonthMoney.expectedIncome(rs(29850), const []), rs(29850));
       expect(MonthMoney.expectedIncome(0, [rs(30000), 0, rs(28000), rs(31000)]), rs(30000));
-      expect(MonthMoney.expectedIncome(rs(10000), [rs(28000), rs(30000)]), rs(29000), reason: 'part of the salary is logged');
-      expect(MonthMoney.expectedIncome(rs(40000), [rs(28000), rs(30000), rs(29000)]), rs(40000));
+      expect(MonthMoney.expectedIncome(0, [rs(28000), rs(30000)]), rs(29000));
+      expect(MonthMoney.expectedIncome(0, const []), 0);
+      // A lower month never plans on last month's higher income (the bug the December render showed).
+      expect(MonthMoney.expectedIncome(rs(29850), [rs(43350), rs(43350), rs(43350)]), rs(29850));
     });
 
     test('auto limit: income − max(investing, 20%) − 10% buffer', () {

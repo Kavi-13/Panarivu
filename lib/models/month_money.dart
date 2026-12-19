@@ -11,16 +11,17 @@ class MonthMoney {
   /// Minimum share set aside for saving and investing before spending (M2, 50/30/20).
   static const saveShare = 0.20;
 
-  /// M1: max(income logged this month, median of the last 3 months with income).
+  /// M1: income logged this month; the median of the last 3 months with income only
+  /// when nothing is logged yet. Never plans on more than was earned this month.
   /// [pastIncomes] are earlier months' income, most recent last.
   static int expectedIncome(int thisMonth, List<int> pastIncomes) {
+    if (thisMonth > 0) return thisMonth;
     final recent = pastIncomes.where((v) => v > 0).toList();
     final last3 = recent.length > 3 ? recent.sublist(recent.length - 3) : recent;
-    if (last3.isEmpty) return thisMonth;
+    if (last3.isEmpty) return 0;
     last3.sort();
     final mid = last3.length ~/ 2;
-    final median = last3.length.isOdd ? last3[mid] : (last3[mid - 1] + last3[mid]) ~/ 2;
-    return thisMonth > median ? thisMonth : median;
+    return last3.length.isOdd ? last3[mid] : (last3[mid - 1] + last3[mid]) ~/ 2;
   }
 
   /// M2: E − max(invest goal, invested this month, 20%·E) − 10%·E, never below 0.

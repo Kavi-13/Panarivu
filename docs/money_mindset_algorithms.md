@@ -776,9 +776,11 @@ The 10% buffer, the 1.15 pace trigger and the other cut-offs below are design ch
 published standards.
 
 ### M1. Expected income E
-`E = max(income logged this month, median income of the last 3 months with income > 0)`.
-Bulk-split salary is already the full month (entries exist for every day). No income at all:
-no auto limit, the Home card asks the user to add income.
+`E = income logged this month`; only when nothing is logged yet, `E = median income of the
+last 3 months with income > 0`. (The research suggested max(this month, median) to smooth
+salary paid in parts; that overstates E in a genuinely lower month, which is the unsafe
+direction, so the limit instead grows as each part of the salary is logged.) Bulk-split salary
+is already the full month (entries exist for every day). No income at all: no auto limit.
 
 ### M2. Auto spending limit (only when no category budgets exist; Settings toggle, default on)
 `Limit = E − max(invest goal, invested this month, 20%·E) − 10%·E`, floored at 0.
