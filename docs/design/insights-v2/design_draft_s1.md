@@ -123,3 +123,87 @@ only when cash left cannot cover the remaining days.
 *   **Then**: there is no "per day" headline (the month is over); the first line reads "₹X was
     left in cash at month end" or "Spending and investing ran past income by ₹X", then the four
     numbers and categories.
+
+## Technical Plan (Architecture)
+
+### Data flow
+
+```
+ SQLite entries ─► AppController._derive() ─► MonthSummary (existing)
+                                              │  limitTotal, budgetLeft, daysLeft,
+                                              │  income, spent, invested, left, plannedIncome
+                                              ▼
+                               MonthHeadline.of(summary)   ◄── NEW pure model (lib/models/)
+                                              │  kind, amount, source, tone, cashLine
+                                              ▼
+                        view_models.dart: app.headline      (getter, no maths in views)
+                                              ▼
+   Insights → This month:  [Headline] [Four numbers] [Top 5 categories] [Goals slot*] [More (N)]
+                                                                   * hidden until S2
+   More (N):  suggestion rows (from app.insights, minus cash_left) → tap → full card
+              (title, body, Why?, action) · score card · "See all 14 checks"
+```
+
+### The headline rule (new spec section M7, written before the code)
+
+A pure function of the existing `MonthSummary`. Amounts in paise; "per day" uses
+`daysLeft` (days after today, at least 1), as `safePerDay` already does.
+
+1.  **Current month.**
+    *   `limitPerDay` = `max(budgetLeft, 0) ÷ daysLeft` when a limit exists (budgets or auto limit),
+        else none.
+    *   `cashPerDay` = `max(left, 0) ÷ daysLeft` when income is logged, else none.
+    *   If both are none: no headline; the tab shows "Add this month's income to see what you can
+        spend" (Q2).
+    *   Otherwise take the **lower** of the two (on a tie, cash, because it is real money) and record
+        its source.
+    *   If the chosen value is above zero: "About ₹X a day for N days · from your cash left" (or
+        "from your limit").
+    *   If it is zero and the source is the limit: "Spending has passed your auto limit (or budget)
+        by ₹(spent − limit)", plus the cash line "₹left cash left for N days" when income is logged.
+    *   If it is zero and the source is cash: "Spending and investing passed income by ₹(−left)" (or
+        "No cash left from this month's income" when left is exactly zero).
+2.  **Past month.** No per-day figure. "₹left was left in cash at month end", or "Spending and
+    investing ran past income by ₹(−left)".
+3.  **Tone** (reuses the v1.9 M3 thresholds; no new numbers):
+    *   **Risk (red):** income logged and cash left < 5% of planned income (zero or negative included).
+    *   **Watch (amber):** cash left < 10% of planned income, or the chosen value is zero because the
+        limit was passed.
+    *   **Neutral:** everything else.
+
+### Screen changes (Insights → This month only)
+
+| Block | Built from | Change |
+|---|---|---|
+| Headline | `MonthHeadline` via `app.headline` | New widget |
+| Four numbers | `MonthSummary` income, spent, invested, left | Replaces `_IncomeSplitCard`; the split bar stays as a thin strip under the numbers |
+| Where the money went | `CategoryCard` (existing, `insight_tabs.dart`) | Shows the top 5; "Show all N" expands in place |
+| Goals slot | nothing in S1 | Reserved position, not rendered |
+| More (N) | `app.insights` minus `cash_left`, `MindsetScoreCard(compact)`, link to Mindset tab | See decision T1 |
+
+**Removed from this tab:** the "N things for {month}" summary card with `monthInOneLine`, the five
+inline insight cards, and the payday chip (Q3; Payday stays in Settings).
+
+**Unchanged:** `MindsetInsights.feed` ranking and its cap of 5, the Trends and Mindset tabs, Home
+(pending Q1), all models other than the new `MonthHeadline`, storage and backups.
+
+### Decision T1 (open): how "More (N)" opens
+
+*   **Option A: expand in place.** "More (5)" is a collapsible section at the bottom of the tab
+    (the existing `CollapsibleSection` widget). Rows are one line each; tapping a row expands that
+    row to the full card. Keeps the user on one screen; the tab gets long when opened; scroll
+    position stays.
+*   **Option B: a separate screen.** "More (5)" opens a new page listing the suggestions as full
+    cards, then the score and the 14-checks link. The tab itself never grows; one extra back tap;
+    the full cards keep their current design unchanged.
+*   **Option C: a bottom sheet.** "More (5)" slides up a sheet with one-line rows; tapping a row
+    opens the full card inside the sheet. Fast to dismiss; sheets with long scrolling content can be
+    awkward on small phones and with the keyboard-free gestures some phones use.
+
+### Failure cases
+
+*   No entries at all: headline hidden, four numbers show ₹0, categories show the existing empty
+    note, More shows "Add a few days of entries to see suggestions" (existing text).
+*   Very long category or suggestion titles: one line with ellipsis, full text on tap.
+*   Dark mode: tones use the existing `InsightLevel.color` palette getters (theme-safe per
+    `CLAUDE.md`).
