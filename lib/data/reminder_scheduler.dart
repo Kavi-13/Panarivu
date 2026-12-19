@@ -14,7 +14,11 @@ abstract class ReminderScheduler {
   Future<bool> hasPermission();
 
   /// Cancels every reminder this app scheduled, then schedules [reminders].
+  /// Notifications already on screen (spend alerts) are left alone.
   Future<void> replaceAll(List<PlannedReminder> reminders);
+
+  /// Shows a spend alert now, on its own channel (spec M6).
+  Future<void> showAlert({required int id, required String title, required String body});
   Future<void> cancelAll();
 
   /// Payloads of notifications the user tapped while the app was running.
@@ -32,7 +36,9 @@ abstract class ReminderScheduler {
 class FakeReminderScheduler implements ReminderScheduler {
   bool permission;
   List<PlannedReminder> scheduled = [];
+  final alerts = <({int id, String title, String body})>[];
   int replaceCalls = 0;
+  int permissionRequests = 0;
   String? launch;
   bool batteryOpened = false;
   final _taps = StreamController<String>.broadcast();
@@ -44,7 +50,10 @@ class FakeReminderScheduler implements ReminderScheduler {
   @override
   Future<void> init() async {}
   @override
-  Future<bool> requestPermission() async => permission;
+  Future<bool> requestPermission() async {
+    permissionRequests++;
+    return permission;
+  }
   @override
   Future<bool> hasPermission() async => permission;
   @override
@@ -52,6 +61,10 @@ class FakeReminderScheduler implements ReminderScheduler {
     replaceCalls++;
     scheduled = List.of(reminders);
   }
+
+  @override
+  Future<void> showAlert({required int id, required String title, required String body}) async =>
+      alerts.add((id: id, title: title, body: body));
 
   @override
   Future<void> cancelAll() async => scheduled = [];

@@ -14,6 +14,13 @@ class MonthSummary {
   final Map<String, Need> categoryKinds; // category → Need/Want (unknown counts as want)
   final Set<int> noSpendDays; // day keys
 
+  /// Spec M2: limit derived from income when there are no category budgets (0 = none).
+  final int autoLimit;
+
+  /// Spec M1: expected income for the month (max of logged and the recent median).
+  /// 0 = only what is logged this month.
+  final int expectedIncome;
+
   late final int income = _sum(EntryKind.income);
   late final int spent = _sum(EntryKind.expense);
   late final int invested = _sum(EntryKind.investment);
@@ -46,6 +53,8 @@ class MonthSummary {
     required this.budgets,
     this.categoryKinds = const {},
     required this.noSpendDays,
+    this.autoLimit = 0,
+    this.expectedIncome = 0,
   })  : month = monthStart(month),
         today = dateOnly(today);
 
@@ -73,18 +82,58 @@ class MonthSummary {
 
   int get budgetTotal => budgets.values.fold(0, (a, b) => a + b);
   int get budgetedSpent => budgets.keys.fold(0, (a, c) => a + (spentByCategory[c] ?? 0));
-  int get budgetLeft => budgetTotal - spent;
+
+  /// The month's spending limit: category budgets when set, else the auto limit (spec M2).
+  int get limitTotal => budgetTotal > 0 ? budgetTotal : autoLimit;
+  bool get limitIsAuto => budgetTotal == 0 && autoLimit > 0;
+  int get budgetLeft => limitTotal - spent;
+
+  /// Spec M1: income the month is planned on.
+  int get plannedIncome => income > expectedIncome ? income : expectedIncome;
+
+  /// Spec M3: cash left after spending and investing (can be negative).
+  int get left => income - spent - invested;
+
+  /// Expenses from bulk splits (already booked for every day of the month) and the rest.
+  late final int bulkSpent =
+      entries.where((e) => e.kind == EntryKind.expense && e.isBulk).fold(0, (a, e) => a + e.amountPaise);
+  int get manualSpent => spent - bulkSpent;
+
+  /// Bulk-split expenses booked on or before today (the share of rent etc. already "due").
+  late final int bulkSpentToDate = () {
+    final t = dayKey(today);
+    return entries
+        .where((e) => e.kind == EntryKind.expense && e.isBulk && e.day <= t)
+        .fold(0, (a, e) => a + e.amountPaise);
+  }();
+
+  /// Spend due by today: manual spend plus bulk splits booked up to today.
+  int get spentToDate => bulkSpentToDate + manualSpent;
+
+  /// Spec M4: month-end spend if manual spending keeps today's pace (current month only).
+  int get projectedSpent {
+    if (!isCurrentMonth) return spent;
+    final raw = bulkSpent + manualSpent * daysInThisMonth ~/ today.day;
+    return (raw / 100).round() * 100; // a forecast: whole rupees, no false precision
+  }
+
+  /// Spec M4: spend vs where the limit says you should be by today (1.0 = on pace).
+  double? get pace {
+    if (!isCurrentMonth || limitTotal <= 0) return null;
+    // Bulk splits booked for future days are not spent yet: count only what is due by today.
+    return spentToDate / (limitTotal * today.day / daysInThisMonth);
+  }
 
   /// Days after today in this month (at least 1 so we never divide by zero).
   int get daysLeft => isCurrentMonth ? (daysInThisMonth - today.day).clamp(1, 31) : 0;
 
-  /// "Safe to spend" per remaining day. Null when there is no budget or the month is over.
+  /// "Safe to spend" per remaining day. Null when there is no limit or the month is over.
   int? get safePerDay {
-    if (budgetTotal == 0 || !isCurrentMonth) return null;
+    if (limitTotal == 0 || !isCurrentMonth) return null;
     return budgetLeft <= 0 ? 0 : budgetLeft ~/ daysLeft;
   }
 
-  int get pacePerDay => budgetTotal == 0 ? 0 : budgetTotal ~/ daysInThisMonth;
+  int get pacePerDay => limitTotal == 0 ? 0 : limitTotal ~/ daysInThisMonth;
 
   double? get keptRatio => income == 0 ? null : (income - spent) / income;
   double get needsRatio => income == 0 ? 0 : needSpent / income;

@@ -65,13 +65,28 @@ class MainActivity : FlutterFragmentActivity() {
         val images = handlers(Intent(Intent.ACTION_SEND).setType("image/png")).map { it.activityInfo.packageName }.toSet()
         // The gallery route (for apps that don't take a shared image) saves via
         // MediaStore, which needs Android 10+. Below that, only image-taking apps work.
-        return upi
+        val found = upi
             .distinctBy { it.activityInfo.packageName }
             .filter { Build.VERSION.SDK_INT >= 29 || it.activityInfo.packageName in images }
             .map {
                 val pkg = it.activityInfo.packageName
-                mapOf("package" to pkg, "name" to it.loadLabel(packageManager).toString(), "takesImage" to (pkg in images))
+                mapOf<String, Any>("package" to pkg, "name" to it.loadLabel(packageManager).toString(), "takesImage" to (pkg in images))
             }
+        // Some UPI apps (newer Paytm, PhonePe) don't answer the upi://pay query on every phone.
+        // Add the installed ones from a known list (declared in <queries>) so they can be picked.
+        val seen = found.map { it["package"] as String }.toSet()
+        val extra = KNOWN_UPI_APPS
+            .filter { it !in seen && (Build.VERSION.SDK_INT >= 29 || it in images) }
+            .mapNotNull { pkg ->
+                if (packageManager.getLaunchIntentForPackage(pkg) == null) return@mapNotNull null
+                val label = try {
+                    packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+                } catch (e: PackageManager.NameNotFoundException) {
+                    return@mapNotNull null
+                }
+                mapOf<String, Any>("package" to pkg, "name" to label, "takesImage" to (pkg in images))
+            }
+        return found + extra
     }
 
     private fun upiPrefs() = getSharedPreferences("panarivu_upi", MODE_PRIVATE)
@@ -173,6 +188,12 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     private companion object {
+        /** UPI apps looked up by package when they don't answer the upi://pay query. Keep in step with <queries>. */
+        val KNOWN_UPI_APPS = listOf(
+            "net.one97.paytm", "com.phonepe.app", "com.google.android.apps.nbu.paisa.user",
+            "in.org.npci.upiapp", "com.dreamplug.androidapp", "in.amazon.mShop.android.shopping",
+            "com.mobikwik_new", "com.freecharge.android", "com.naviapp", "money.jupiter",
+        )
         const val GALLERY_DIR = "Pictures/Panarivu/"
         const val GALLERY_TTL_MS = 10 * 60 * 1000L
     }

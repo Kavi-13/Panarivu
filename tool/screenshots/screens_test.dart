@@ -8,6 +8,7 @@ import 'package:budget_tracker/controllers/backup_controller.dart';
 import 'package:budget_tracker/controllers/lock_controller.dart';
 import 'package:budget_tracker/controllers/nav_controller.dart';
 import 'package:budget_tracker/controllers/reminder_controller.dart';
+import 'package:budget_tracker/controllers/spend_alert_controller.dart';
 import 'package:budget_tracker/core/format.dart';
 import 'package:budget_tracker/data/backup_files.dart';
 import 'package:budget_tracker/data/biometric_auth.dart';
@@ -559,5 +560,64 @@ void main() {
     await tester.tap(find.text('Saved'));
     await tester.pumpAndSettle();
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/light_6c_quick_entry_saved.png'));
+  });
+
+  // The real month behind spec Part 4b: income ₹29,850, invested ₹7,500, ₹151 left on
+  // 19 December, no budgets (auto limit), spending alerts on.
+  group('december, cash nearly gone', () {
+    Future<AppController> decApp() async {
+      final repo = MemoryRepository();
+      await seedSample(repo);
+      await repo.setInt(SettingKeys.investGoal, rs(7500));
+      final dec = DateTime(2026, 12);
+      await repo.saveEntries([
+        inc(29850, dec),
+        inv(7500, DateTime(2026, 12, 2)),
+        for (var d = 1; d <= 18; d++)
+          exp(d % 6 == 0 ? 2600 : 690, DateTime(2026, 12, d), ['Food & groceries', 'Outing', 'Transport', 'Shopping', 'Recharge & bills', 'Family'][d % 6]),
+        exp(1838.57, DateTime(2026, 12, 19), 'Shopping'),
+      ]);
+      final app = AppController(repo, clock: () => DateTime(2026, 12, 19, 18))..themePref = ThemePref.light;
+      await app.load();
+      return app;
+    }
+
+    for (final (name, tall) in [('home', false), ('insights', true), ('settings', false)]) {
+      testWidgets('light december $name', (tester) async {
+        tester.view
+          ..physicalSize = Size(_w * 2, (tall ? _hTall : _h) * 2)
+          ..devicePixelRatio = 2;
+        tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+        addTearDown(() {
+          tester.view.reset();
+          tester.platformDispatcher.clearPlatformBrightnessTestValue();
+        });
+        late AppController app;
+        late SpendAlertController alerts;
+        await tester.runAsync(() async {
+          app = await decApp();
+          alerts = SpendAlertController(app, FakeReminderScheduler());
+          await alerts.init();
+        });
+        await tester.pumpWidget(MultiProvider(
+          providers: [
+            ChangeNotifierProvider.value(value: app),
+            ChangeNotifierProvider.value(value: NavController()),
+            ChangeNotifierProvider.value(value: ReminderController(app, FakeReminderScheduler())),
+            ChangeNotifierProvider.value(value: alerts),
+          ],
+          child: const BudgetApp(),
+        ));
+        await tester.pumpAndSettle();
+        if (name == 'insights') {
+          await tester.tap(find.text('Insights').last);
+          await tester.pumpAndSettle();
+        } else if (name == 'settings') {
+          await tester.tap(find.byTooltip('Settings'));
+          await tester.pumpAndSettle();
+        }
+        await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/light_13_december_$name.png'));
+      });
+    }
   });
 }

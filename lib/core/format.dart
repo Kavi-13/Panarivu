@@ -44,6 +44,14 @@ int? parsePaise(String text) {
 
 String pct(double ratio) => '${(ratio * 100).round()}%';
 
+/// Like [pct] but with one decimal under 10%, so ₹151 of ₹29,850 reads "0.5%", not "1%".
+String pctFine(double ratio) {
+  final p = ratio * 100;
+  if (p.abs() >= 10) return '${p.round()}%';
+  final s = p.toStringAsFixed(1);
+  return '${s.endsWith('.0') ? s.substring(0, s.length - 2) : s}%';
+}
+
 /// Whole points of a ratio without the % sign (0.234 → "23"), for "{x} points" text.
 String points(double ratio) => '${(ratio * 100).round()}';
 

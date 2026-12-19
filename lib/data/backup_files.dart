@@ -19,6 +19,12 @@ abstract class BackupFiles {
 
   /// Lets the user pick a file; returns its text, or null if cancelled.
   Future<String?> pick();
+
+  /// "Save to" dialog for any file (the Excel export). False if cancelled.
+  Future<bool> saveBytes(String fileName, Uint8List bytes, String mimeType);
+
+  /// Share sheet for any file. False if dismissed.
+  Future<bool> shareBytes(String fileName, Uint8List bytes, String mimeType);
 }
 
 class DeviceBackupFiles implements BackupFiles {
@@ -49,6 +55,27 @@ class DeviceBackupFiles implements BackupFiles {
     } finally {
       // share_plus copied it before the sheet opened, and the receiving app has its own
       // copy by now: don't leave the data in cache (share_plus's copy is swept at start).
+      await file.delete().catchError((_) => file);
+      CacheDirs.sweep(names: const [CacheDirs.sharePlus], olderThan: const Duration(minutes: 5));
+    }
+  }
+
+  @override
+  Future<bool> saveBytes(String fileName, Uint8List bytes, String mimeType) async {
+    final uri = await FilePicker.saveFile(fileName: fileName, bytes: bytes, mimeType: mimeType, dialogTitle: 'Save file');
+    return uri != null;
+  }
+
+  @override
+  Future<bool> shareBytes(String fileName, Uint8List bytes, String mimeType) async {
+    final dir = await CacheDirs.of(CacheDirs.backupShare);
+    await dir.create(recursive: true);
+    final file = File(p.join(dir.path, fileName));
+    await file.writeAsBytes(bytes, flush: true);
+    try {
+      final r = await SharePlus.instance.share(ShareParams(files: [XFile(file.path, mimeType: mimeType)], subject: fileName));
+      return r.status != ShareResultStatus.dismissed;
+    } finally {
       await file.delete().catchError((_) => file);
       CacheDirs.sweep(names: const [CacheDirs.sharePlus], olderThan: const Duration(minutes: 5));
     }
@@ -88,4 +115,21 @@ class FakeBackupFiles implements BackupFiles {
 
   @override
   Future<String?> pick() async => cancel ? null : picked;
+
+  final savedBytes = <String, Uint8List>{};
+  final sharedBytes = <String, Uint8List>{};
+
+  @override
+  Future<bool> saveBytes(String fileName, Uint8List bytes, String mimeType) async {
+    if (cancel) return false;
+    savedBytes[fileName] = bytes;
+    return true;
+  }
+
+  @override
+  Future<bool> shareBytes(String fileName, Uint8List bytes, String mimeType) async {
+    if (cancel) return false;
+    sharedBytes[fileName] = bytes;
+    return true;
+  }
 }

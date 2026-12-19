@@ -12,6 +12,10 @@ class MindsetInsights {
 
   /// Order inside one level. Risks follow "invert": runway, debt, savings first.
   static final _priority = <String>[
+    // Liquidity first, then overspending (spec Part 4b ordering).
+    InsightIds.cashLeft,
+    InsightIds.spendPace,
+    InsightIds.spendShare,
     MindsetMetric.runway.id,
     MindsetMetric.debtPressure.id,
     MindsetMetric.savingsRate.id,

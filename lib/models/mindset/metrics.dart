@@ -116,11 +116,11 @@ class MindsetMetrics {
       title = 'Spending is above income';
       body = 'Spending was ${_inr(spent - inc)} above income over $n months. Nothing is being kept for later yet.';
     } else if (raw == 1) {
-      title = 'You kept ${pct(s)} of income';
+      title = 'You saved or invested ${pct(s)} of income';
       body = '${pct(s)} of income was kept over $n months. Small changes in this number move your '
           'freedom date more than any return can.';
     } else {
-      title = 'You kept ${pct(s)} of your income';
+      title = 'You saved or invested ${pct(s)} of your income';
       final when = classic == 0
           ? 'What you have put in already covers 25 years of spending at this pace.'
           : 'At this pace, freedom is roughly ${_years(classic)}–${_years(conservative)} years away.';
@@ -129,7 +129,7 @@ class MindsetMetrics {
           : delta < 1
               ? ' Keeping 5 more points would bring it a little closer.'
               : ' Keeping 5 more points would bring it about ${delta.round()} years closer.';
-      body = 'You kept ${pct(s)} of your income over the last $n months. $when$closer';
+      body = 'You saved or invested ${pct(s)} of your income over the last $n months. $when$closer';
     }
     return SavingsRateResult(
       available: true,

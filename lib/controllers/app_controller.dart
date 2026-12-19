@@ -13,6 +13,7 @@ import '../models/dues.dart';
 import '../models/ledger.dart';
 import '../models/mindset/mindset_insights.dart';
 import '../models/mindset/score.dart';
+import '../models/month_money.dart';
 import '../models/month_summary.dart';
 import '../models/split.dart';
 import '../models/upi.dart';
@@ -60,6 +61,9 @@ class AppController extends ChangeNotifier {
   Set<int> _noSpend = {};
   Map<int, Map<String, int>> _budgetHistory = {};
   int investGoal = 0;
+
+  /// Spec M2: show a limit derived from income when no budgets are set (Settings).
+  bool autoLimitOn = true;
 
   /// Day of the month the salary arrives (1–31). Drives pay-yourself-first (A9).
   int payday = SettingKeys.paydayDefault;
@@ -109,6 +113,7 @@ class AppController extends ChangeNotifier {
       repo.latestBudgetMonthBefore(monthKey(m)),
       repo.getInt(SettingKeys.payday, fallback: SettingKeys.paydayDefault),
       Future.wait([for (final b in MindsetReport.banded) repo.getInt(SettingKeys.mindsetLevel(b.id))]),
+      repo.getInt(SettingKeys.autoLimit, fallback: 1),
     ]);
     if (m != month) return; // user moved on while loading
     _trendEntries = results[0] as List<Entry>;
@@ -124,6 +129,7 @@ class AppController extends ChangeNotifier {
     previousBudgetMonth = prev == null ? null : fromMonthKey(prev);
     payday = results[9] as int;
     final stored = results[10] as List<int>;
+    autoLimitOn = results[11] as int == 1;
     _shownLevels = {
       for (final (i, b) in MindsetReport.banded.indexed)
         if (stored[i] > 0 && stored[i] <= InsightLevel.values.length) b: InsightLevel.values[stored[i] - 1],
@@ -151,15 +157,33 @@ class AppController extends ChangeNotifier {
   void _derive() {
     _recent = null;
     final from = dayKey(month);
+    final monthEntries = _trendEntries.where((e) => e.day >= from).toList();
+    final kinds = {for (final c in categories) c.name: c.kind};
+    trend = MonthTotal.lastMonths(_trendEntries, month, 6);
+    final base = MonthSummary(
+      month: month,
+      today: today,
+      entries: monthEntries,
+      budgets: budgets,
+      categoryKinds: kinds,
+      noSpendDays: _noSpend,
+    );
+    // Spec M1/M2: plan on expected income; derive a limit only when no budgets are set.
+    final expected = MonthMoney.expectedIncome(base.income, [for (final t in trend.take(trend.length - 1)) t.income]);
+    // Current month only: a past month keeps what it had (no auto limit was set then).
+    final auto = autoLimitOn && base.budgetTotal == 0 && base.isCurrentMonth
+        ? MonthMoney.autoLimit(expectedIncome: expected, investGoal: investGoal, investedThisMonth: base.invested)
+        : 0;
     summary = MonthSummary(
       month: month,
       today: today,
-      entries: _trendEntries.where((e) => e.day >= from).toList(),
+      entries: monthEntries,
       budgets: budgets,
-      categoryKinds: {for (final c in categories) c.name: c.kind},
+      categoryKinds: kinds,
       noSpendDays: _noSpend,
+      autoLimit: auto,
+      expectedIncome: expected,
     );
-    trend = MonthTotal.lastMonths(_trendEntries, month, 6);
     ledger = Ledger.from(people, _ledgerEntries);
     final spentMonths = trend.reversed.skip(summary.isCurrentMonth ? 1 : 0).where((t) => t.spent > 0).take(3).toList();
     final avgSpend = spentMonths.isEmpty
@@ -609,6 +633,14 @@ class AppController extends ChangeNotifier {
   /// Day of the month the salary arrives (clamped to 1–31).
   /// Reads saved preferences needed before the first frame (appearance), so the app
   /// never flashes the wrong theme. Call before runApp.
+  /// Turns the income-based limit on or off (Settings; spec M2).
+  Future<void> setAutoLimit(bool on) async {
+    await repo.setInt(SettingKeys.autoLimit, on ? 1 : 0);
+    autoLimitOn = on;
+    _derive();
+    notifyListeners();
+  }
+
   Future<void> loadPrefs() async {
     final i = await repo.getInt(SettingKeys.themePref, fallback: ThemePref.light.index);
     themePref = ThemePref.values[i.clamp(0, ThemePref.values.length - 1)];

@@ -46,6 +46,11 @@ class InsightIds {
   static const investGoalPending = 'invest_goal_pending';
   static const keptTarget = 'kept_target';
   static const noSpend = 'no_spend';
+
+  /// Month money signals (spec Part 4b).
+  static const cashLeft = 'cash_left';
+  static const spendPace = 'spend_pace';
+  static const spendShare = 'spend_share';
 }
 
 /// Plain rules over the user's own numbers. Runs on the phone; no AI, no network.
@@ -87,6 +92,63 @@ class InsightEngine {
       out.add(Insight(InsightLevel.risk, 'Spending is above income',
           'You spent ${inr(month.spent)} against ${inr(month.income)} of income this month.',
           id: InsightIds.overspent));
+    }
+
+    // 2b. Month money signals (spec Part 4b: M3 cash left, M4 pace, M5 spend share).
+    final e = month.plannedIncome;
+    var cashRisk = false;
+    if (month.isCurrentMonth && month.income > 0 && e > 0) {
+      final left = month.left;
+      final days = month.daysLeft;
+      if (left < e * 0.10) {
+        cashRisk = left < e * 0.05;
+        final perDay = left > 0 ? ', about ${inr(left ~/ days)} a day' : '';
+        out.add(Insight(
+          cashRisk ? InsightLevel.risk : InsightLevel.watch,
+          left > 0 ? '${inr(left)} cash left for $days ${days == 1 ? 'day' : 'days'}' : 'Income is fully used this month',
+          'Income ${inr(month.income)} − spent ${inr(month.spent)} − invested ${inr(month.invested)} = ${inr(left)}$perDay. '
+              '${month.invested > 0 ? 'Your ${inr(month.invested)} invested is separate and safe, but it is not cash for this month. ' : ''}'
+              'Before the next want, ask: can it wait until payday?',
+          actionLabel: 'See budgets',
+          action: InsightAction.budgets,
+          id: InsightIds.cashLeft,
+          why: 'Liquid cash is the money habit most closely linked to feeling financially secure (CFPB research). '
+              'Aim to keep about 10% of income as cash through the month.',
+        ));
+      }
+    }
+    final pace = month.pace;
+    if (pace != null && month.today.day >= 5) {
+      final limit = month.limitTotal;
+      final projected = month.projectedSpent;
+      final belowZero = projected > limit + (e * 0.10).round();
+      if (belowZero || pace >= 1.15 || projected > limit) {
+        final name = month.limitIsAuto ? 'auto limit' : 'budget';
+        out.add(Insight(
+          belowZero ? InsightLevel.risk : InsightLevel.watch,
+          'On track to spend ${inr(projected)} this month',
+          'At this pace you will spend ${inr(projected)} against a ${inr(limit)} $name '
+              '(${inr(month.spent)} so far, day ${month.today.day} of ${month.daysInThisMonth}). '
+              'Tap-to-pay hides small spends: check the top category before the next payment.',
+          actionLabel: 'See budgets',
+          action: InsightAction.budgets,
+          id: InsightIds.spendPace,
+          why: 'Pain of paying (Prelec and Loewenstein): UPI and cards remove the feeling of money leaving, '
+              'so pace slips without notice. Pace compares spend with where the limit says you should be today.',
+        ));
+      }
+    }
+    if (!cashRisk && month.income > 0 && e > 0 && month.spent > e * 0.70) {
+      out.add(Insight(
+        InsightLevel.watch,
+        'Spending is ${pct(month.spent / e)} of income',
+        'You spent ${inr(month.spent)} of ${inr(e)}. Needs and wants together are usually kept near 70%, '
+            'so there is room for investing and a cash buffer.',
+        actionLabel: 'See budgets',
+        action: InsightAction.budgets,
+        id: InsightIds.spendShare,
+        why: '50/30/20 (Warren and Tyagi): needs 50%, wants 30%, saving and investing 20%.',
+      ));
     }
 
     // 3. Expensive weekday.
@@ -202,7 +264,7 @@ class InsightEngine {
       ));
     }
     if (kept != null && kept >= 0.2) {
-      out.add(Insight(InsightLevel.win, 'You kept ${pct(kept)}', 'Above the 20% savings target.',
+      out.add(Insight(InsightLevel.win, 'You saved or invested ${pct(kept)}', 'Above the 20% savings target.',
           id: InsightIds.keptTarget));
     }
     final noSpend = month.noSpendDayList;

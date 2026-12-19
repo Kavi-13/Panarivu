@@ -8,6 +8,7 @@ import 'controllers/contacts_controller.dart';
 import 'controllers/lock_controller.dart';
 import 'controllers/nav_controller.dart';
 import 'controllers/reminder_controller.dart';
+import 'controllers/spend_alert_controller.dart';
 import 'data/backup_files.dart';
 import 'data/biometric_auth.dart';
 import 'data/contacts_source.dart';
@@ -22,7 +23,9 @@ Future<void> main() async {
   final repo = await SqfliteRepository.open();
   final app = AppController(repo);
   await app.loadPrefs(); // appearance, before the first frame
-  final reminders = ReminderController(app, LocalNotificationScheduler());
+  final notifications = LocalNotificationScheduler(); // one plugin for reminders and alerts
+  final reminders = ReminderController(app, notifications);
+  final alerts = SpendAlertController(app, notifications);
   // App lock is read before the first frame, so a locked app never flashes its data.
   final lock = LockController(DeviceSecureStore(), DeviceBiometricAuth());
   await lock.init().catchError((Object e) => debugPrint('App lock init failed: $e'));
@@ -33,6 +36,7 @@ Future<void> main() async {
       ChangeNotifierProvider.value(value: app),
       ChangeNotifierProvider(create: (_) => NavController()),
       ChangeNotifierProvider.value(value: reminders),
+      ChangeNotifierProvider.value(value: alerts),
       ChangeNotifierProvider.value(value: lock),
       ChangeNotifierProvider.value(value: backup),
       ChangeNotifierProvider(create: (_) => ContactsController(DeviceContactsSource())),
@@ -50,4 +54,8 @@ Future<void> main() async {
       .then((_) => WidgetsBinding.instance.endOfFrame)
       .then((_) => reminders.init())
       .catchError((Object e) => debugPrint('Reminder init failed: $e'));
+  loading
+      .then((_) => WidgetsBinding.instance.endOfFrame)
+      .then((_) => alerts.init())
+      .catchError((Object e) => debugPrint('Spend alerts init failed: $e'));
 }

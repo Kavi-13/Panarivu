@@ -3,8 +3,10 @@ import 'package:intl/intl.dart';
 
 import '../core/format.dart';
 import '../data/backup_files.dart';
+import '../data/excel_export.dart';
 import '../data/repository.dart';
 import '../models/backup.dart';
+import '../models/categories.dart';
 import 'app_controller.dart';
 
 /// How the backup file leaves the phone.
@@ -97,7 +99,7 @@ class BackupController extends ChangeNotifier {
   /// The backup file's text: every table except this phone's own settings.
   Future<String> backupJson() async {
     final all = await _repo.exportAll();
-    final settings = Map.of(all.settings)..removeWhere((k, _) => SettingKeys.deviceLocal.contains(k));
+    final settings = Map.of(all.settings)..removeWhere((k, _) => SettingKeys.isDeviceLocal(k));
     return BackupCodec.encode(all.copyWith(settings: settings, exportedAt: clock()));
   }
 
@@ -116,6 +118,38 @@ class BackupController extends ChangeNotifier {
         return ok;
       });
 
+  static const excelMime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+  /// The viewed month only, or every entry on the phone.
+  String excelFileName({required bool allData}) => allData
+      ? 'panarivu-all-${DateFormat('yyyy-MM-dd').format(clock())}.xlsx'
+      : 'panarivu-${DateFormat('yyyy-MM').format(app.month)}.xlsx';
+
+  /// The Excel workbook (Summary, Entries, Categories) for the viewed month or all data.
+  Future<Uint8List> excelBytes({required bool allData}) async {
+    final m = app.month;
+    final from = allData ? 0 : dayKey(m);
+    final to = allData ? dayKey(clock()) + 3660 : dayKey(DateTime(m.year, m.month, daysInMonth(m)));
+    final entries = await _repo.entriesBetween(from, to);
+    final people = await _repo.people();
+    final cats = await _repo.categories();
+    return ExcelExport.build(
+      entries: entries,
+      personNames: {for (final p in people) if (p.id != null) p.id!: p.name},
+      categoryKinds: {for (final c in cats) if (c.type == MasterType.expense) c.name: c.kind},
+    );
+  }
+
+  /// Builds the Excel file and hands it to Android. False if the user cancelled.
+  Future<bool> exportExcel({required bool allData, BackupTarget target = BackupTarget.save}) => _busy(() async {
+        final bytes = await excelBytes(allData: allData);
+        final name = excelFileName(allData: allData);
+        return switch (target) {
+          BackupTarget.save => files.saveBytes(name, bytes, excelMime),
+          BackupTarget.share => files.shareBytes(name, bytes, excelMime),
+        };
+      });
+
   /// Lets the user pick a backup file and reads it. Null if cancelled.
   /// Throws [BackupError] (with a user-readable message) for a bad file.
   Future<RestorePreview?> pickRestore() => _busy(() async {
@@ -130,9 +164,9 @@ class BackupController extends ChangeNotifier {
         final current = await _repo.exportAll();
         final local = {
           for (final e in current.settings.entries)
-            if (SettingKeys.deviceLocal.contains(e.key)) e.key: e.value,
+            if (SettingKeys.isDeviceLocal(e.key)) e.key: e.value,
         };
-        final incoming = Map.of(preview.snapshot.settings)..removeWhere((k, _) => SettingKeys.deviceLocal.contains(k));
+        final incoming = Map.of(preview.snapshot.settings)..removeWhere((k, _) => SettingKeys.isDeviceLocal(k));
         await _repo.importAll(preview.snapshot.copyWith(settings: {...incoming, ...local}));
         await app.loadPrefs();
         await app.load();

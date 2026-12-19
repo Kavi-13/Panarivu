@@ -17,6 +17,9 @@ class LocalNotificationScheduler implements ReminderScheduler {
   static const _channelName = 'Daily reminder';
   static const _icon = 'ic_stat_ta'; // res/drawable/ic_stat_ta.xml (white, monochrome)
   static const _fallbackZone = 'Asia/Kolkata';
+  static const _alertChannelId = 'spend_alerts';
+  static const _alertChannelName = 'Spending alerts';
+  static const _alertChannelDesc = 'When spending reaches 50, 75, 90 or 100% of the month\'s limit';
 
   final FlutterLocalNotificationsPlugin _plugin;
   final _taps = StreamController<String>.broadcast();
@@ -53,6 +56,12 @@ class LocalNotificationScheduler implements ReminderScheduler {
       description: 'Evening reminder to log the day\'s spends',
       importance: Importance.defaultImportance,
     ));
+    await _android?.createNotificationChannel(const AndroidNotificationChannel(
+      _alertChannelId,
+      _alertChannelName,
+      description: _alertChannelDesc,
+      importance: Importance.high,
+    ));
   }
 
   NotificationDetails _details(PlannedReminder r) => NotificationDetails(
@@ -86,7 +95,7 @@ class LocalNotificationScheduler implements ReminderScheduler {
   @override
   Future<void> replaceAll(List<PlannedReminder> reminders) async {
     await init();
-    await _plugin.cancelAll();
+    await _cancelReminders();
     for (final r in reminders) {
       await _plugin.zonedSchedule(
         id: r.id,
@@ -100,10 +109,50 @@ class LocalNotificationScheduler implements ReminderScheduler {
     }
   }
 
+  /// Cancels scheduled reminders and any reminder already on screen (the day is now
+  /// logged, or reminders were turned off). Spend alerts on screen are left alone.
+  Future<void> _cancelReminders() async {
+    for (final p in await _plugin.pendingNotificationRequests()) {
+      await _plugin.cancel(id: p.id);
+    }
+    try {
+      for (final a in await _plugin.getActiveNotifications()) {
+        final id = a.id;
+        if (id != null && a.channelId == _channelId) await _plugin.cancel(id: id);
+      }
+    } catch (e) {
+      debugPrint('Reminder: could not read active notifications ($e)');
+    }
+  }
+
+  @override
+  Future<void> showAlert({required int id, required String title, required String body}) async {
+    await init();
+    await _plugin.show(
+      id: id,
+      title: title,
+      body: body,
+      notificationDetails: NotificationDetails(
+        android: AndroidNotificationDetails(
+          _alertChannelId,
+          _alertChannelName,
+          channelDescription: _alertChannelDesc,
+          icon: _icon,
+          color: Brand.navy,
+          importance: Importance.high,
+          priority: Priority.high,
+          styleInformation: BigTextStyleInformation(body),
+          category: AndroidNotificationCategory.status,
+        ),
+      ),
+      payload: 'alert',
+    );
+  }
+
   @override
   Future<void> cancelAll() async {
     await init();
-    await _plugin.cancelAll();
+    await _cancelReminders();
   }
 
   @override

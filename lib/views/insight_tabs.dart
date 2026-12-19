@@ -12,7 +12,7 @@ import 'widgets/data_table_sheet.dart';
 import 'widgets/mindset_metric_card.dart';
 import 'widgets/mindset_score_card.dart';
 
-/// Insights → "Overview": KPIs and charts for the viewed month and the 3 / 6 months
+/// Insights → "Trends": KPIs and charts for the viewed month and the 3 / 6 months
 /// ending at it.
 class OverviewTab extends StatefulWidget {
   const OverviewTab({super.key});
@@ -69,7 +69,7 @@ class _OverviewTabState extends State<OverviewTab> with AutomaticKeepAliveClient
           ),
         ),
         _TrendCard(trend: app.trend, summary: s),
-        _CategoryCard(total: s.spent, shares: app.spendShares),
+        CategoryCard(total: s.spent, shares: app.spendShares),
         _DailyCard(summary: s),
       ],
     );
@@ -165,14 +165,28 @@ class _TrendCard extends StatelessWidget {
   }
 }
 
-class _CategoryCard extends StatelessWidget {
+/// "Where the money went": spend by category with bars. Insights → This month and Trends.
+class CategoryCard extends StatefulWidget {
   final int total;
   final List<SpendShare> shares;
-  const _CategoryCard({required this.total, required this.shares});
+
+  /// Show only this many rows, with "Show all N" (This month); null shows all (Trends).
+  final int? maxRows;
+  const CategoryCard({super.key, required this.total, required this.shares, this.maxRows});
+
+  @override
+  State<CategoryCard> createState() => _CategoryCardState();
+}
+
+class _CategoryCardState extends State<CategoryCard> {
+  bool _all = false;
 
   @override
   Widget build(BuildContext context) {
-    final cats = shares;
+    final total = widget.total;
+    final max = widget.maxRows;
+    final cut = !_all && max != null && widget.shares.length > max;
+    final cats = cut ? widget.shares.take(max).toList() : widget.shares;
     return AppCard(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         CardTitle('Where the money went', trailing: Text(inr(total), style: AppText.small)),
@@ -212,6 +226,14 @@ class _CategoryCard extends StatelessWidget {
                     style: AppText.num,
                   ),
                 ]),
+              ),
+            if (cut)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  onPressed: () => setState(() => _all = true),
+                  child: Text('Show all ${widget.shares.length}'),
+                ),
               ),
           ]),
       ]),
