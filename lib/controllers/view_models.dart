@@ -279,7 +279,7 @@ extension ViewModels on AppController {
     }
     String pace = '';
     if (s.limitTotal > 0 && s.isCurrentMonth) {
-      pace = s.spent <= s.pacePerDay * s.lastLoggableDay ? ', spending on pace' : ', spending ahead of pace';
+      pace = (s.pace ?? 0) <= 1.0 ? ', spending on pace' : ', spending ahead of pace';
     } else if (s.limitTotal > 0 && s.isPastMonth) {
       pace = s.spent <= s.limitTotal ? ', within the limit' : ', over the limit';
     }

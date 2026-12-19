@@ -95,10 +95,7 @@ class LocalNotificationScheduler implements ReminderScheduler {
   @override
   Future<void> replaceAll(List<PlannedReminder> reminders) async {
     await init();
-    // Only scheduled reminders are pending; a spend alert already on screen stays.
-    for (final p in await _plugin.pendingNotificationRequests()) {
-      await _plugin.cancel(id: p.id);
-    }
+    await _cancelReminders();
     for (final r in reminders) {
       await _plugin.zonedSchedule(
         id: r.id,
@@ -109,6 +106,22 @@ class LocalNotificationScheduler implements ReminderScheduler {
         body: r.body,
         payload: r.payload,
       );
+    }
+  }
+
+  /// Cancels scheduled reminders and any reminder already on screen (the day is now
+  /// logged, or reminders were turned off). Spend alerts on screen are left alone.
+  Future<void> _cancelReminders() async {
+    for (final p in await _plugin.pendingNotificationRequests()) {
+      await _plugin.cancel(id: p.id);
+    }
+    try {
+      for (final a in await _plugin.getActiveNotifications()) {
+        final id = a.id;
+        if (id != null && a.channelId == _channelId) await _plugin.cancel(id: id);
+      }
+    } catch (e) {
+      debugPrint('Reminder: could not read active notifications ($e)');
     }
   }
 
@@ -139,10 +152,7 @@ class LocalNotificationScheduler implements ReminderScheduler {
   @override
   Future<void> cancelAll() async {
     await init();
-    // Pending reminders only: a spend alert on screen is the user's to dismiss.
-    for (final p in await _plugin.pendingNotificationRequests()) {
-      await _plugin.cancel(id: p.id);
-    }
+    await _cancelReminders();
   }
 
   @override

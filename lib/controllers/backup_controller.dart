@@ -99,7 +99,7 @@ class BackupController extends ChangeNotifier {
   /// The backup file's text: every table except this phone's own settings.
   Future<String> backupJson() async {
     final all = await _repo.exportAll();
-    final settings = Map.of(all.settings)..removeWhere((k, _) => SettingKeys.deviceLocal.contains(k));
+    final settings = Map.of(all.settings)..removeWhere((k, _) => SettingKeys.isDeviceLocal(k));
     return BackupCodec.encode(all.copyWith(settings: settings, exportedAt: clock()));
   }
 
@@ -164,9 +164,9 @@ class BackupController extends ChangeNotifier {
         final current = await _repo.exportAll();
         final local = {
           for (final e in current.settings.entries)
-            if (SettingKeys.deviceLocal.contains(e.key)) e.key: e.value,
+            if (SettingKeys.isDeviceLocal(e.key)) e.key: e.value,
         };
-        final incoming = Map.of(preview.snapshot.settings)..removeWhere((k, _) => SettingKeys.deviceLocal.contains(k));
+        final incoming = Map.of(preview.snapshot.settings)..removeWhere((k, _) => SettingKeys.isDeviceLocal(k));
         await _repo.importAll(preview.snapshot.copyWith(settings: {...incoming, ...local}));
         await app.loadPrefs();
         await app.load();

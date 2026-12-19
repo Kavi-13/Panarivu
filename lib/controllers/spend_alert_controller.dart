@@ -24,7 +24,7 @@ class SpendAlertController extends ChangeNotifier {
   bool permissionGranted = true;
 
   bool _loaded = false;
-  bool _checking = false;
+  Future<void>? _running;
   bool _again = false;
   bool _disposed = false;
 
@@ -57,17 +57,23 @@ class SpendAlertController extends ChangeNotifier {
     if (_loaded && enabled) {
       permissionGranted = await scheduler.hasPermission();
       _notify();
+      await check(); // an alert held back for permission or the daily cap may be due now
     }
   }
 
-  /// Runs the rule once; a call while one is running queues one more pass.
-  Future<void> check() async {
-    if (!_loaded || !enabled || _disposed) return;
-    if (_checking) {
+  /// Runs the rule; a call while one is running queues one more pass and completes
+  /// when that pass is done.
+  Future<void> check() {
+    if (!_loaded || !enabled || _disposed) return Future.value();
+    final running = _running;
+    if (running != null) {
       _again = true;
-      return;
+      return running;
     }
-    _checking = true;
+    return _running = _loop();
+  }
+
+  Future<void> _loop() async {
     try {
       do {
         _again = false;
@@ -76,7 +82,7 @@ class SpendAlertController extends ChangeNotifier {
     } catch (e) {
       debugPrint('Spend alert check failed: $e');
     } finally {
-      _checking = false;
+      _running = null;
     }
   }
 
@@ -84,17 +90,33 @@ class SpendAlertController extends ChangeNotifier {
     final m = app.summary;
     if (!m.isCurrentMonth) return;
     final r = app.repo;
-    final levelKey = SettingKeys.alertLevel(monthKey(m.month));
+    final mk = monthKey(m.month);
+    final levelKey = SettingKeys.alertLevel(mk);
+    final limitKey = SettingKeys.alertLimit(mk);
+    final storedLimit = await r.getInt(limitKey);
+    final stored = await r.getInt(levelKey);
+    // A higher limit (salary logged, budgets added) re-opens thresholds spend is now below.
+    final fired = SpendAlerts.adjustFired(fired: stored, storedLimit: storedLimit, limit: m.limitTotal, spent: m.spent);
+    if (fired != stored || storedLimit != m.limitTotal) {
+      await r.setInt(levelKey, fired);
+      await r.setInt(limitKey, m.limitTotal);
+    }
     final alert = SpendAlerts.check(
       month: m,
-      firedLevel: await r.getInt(levelKey),
+      firedLevel: fired,
       lastPushDay: await r.getInt(SettingKeys.alertLastPush),
       lastPaceDay: await r.getInt(SettingKeys.alertLastPace),
     );
     if (alert == null) return;
     if (alert.push) {
-      if (!await scheduler.hasPermission()) {
-        permissionGranted = false;
+      var allowed = await scheduler.hasPermission();
+      if (!allowed && await r.getInt(SettingKeys.alertPermissionAsked) == 0) {
+        // Alerts are on by default: ask once, when the first one is due (Android 13+).
+        await r.setInt(SettingKeys.alertPermissionAsked, 1);
+        allowed = await scheduler.requestPermission();
+      }
+      permissionGranted = allowed;
+      if (!allowed) {
         _notify();
         return; // keep it pending; shown once notifications are allowed
       }

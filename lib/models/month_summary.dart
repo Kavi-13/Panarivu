@@ -99,6 +99,17 @@ class MonthSummary {
       entries.where((e) => e.kind == EntryKind.expense && e.isBulk).fold(0, (a, e) => a + e.amountPaise);
   int get manualSpent => spent - bulkSpent;
 
+  /// Bulk-split expenses booked on or before today (the share of rent etc. already "due").
+  late final int bulkSpentToDate = () {
+    final t = dayKey(today);
+    return entries
+        .where((e) => e.kind == EntryKind.expense && e.isBulk && e.day <= t)
+        .fold(0, (a, e) => a + e.amountPaise);
+  }();
+
+  /// Spend due by today: manual spend plus bulk splits booked up to today.
+  int get spentToDate => bulkSpentToDate + manualSpent;
+
   /// Spec M4: month-end spend if manual spending keeps today's pace (current month only).
   int get projectedSpent {
     if (!isCurrentMonth) return spent;
@@ -109,7 +120,8 @@ class MonthSummary {
   /// Spec M4: spend vs where the limit says you should be by today (1.0 = on pace).
   double? get pace {
     if (!isCurrentMonth || limitTotal <= 0) return null;
-    return spent / (limitTotal * today.day / daysInThisMonth);
+    // Bulk splits booked for future days are not spent yet: count only what is due by today.
+    return spentToDate / (limitTotal * today.day / daysInThisMonth);
   }
 
   /// Days after today in this month (at least 1 so we never divide by zero).

@@ -776,11 +776,12 @@ The 10% buffer, the 1.15 pace trigger and the other cut-offs below are design ch
 published standards.
 
 ### M1. Expected income E
-`E = income logged this month`; only when nothing is logged yet, `E = median income of the
-last 3 months with income > 0`. (The research suggested max(this month, median) to smooth
-salary paid in parts; that overstates E in a genuinely lower month, which is the unsafe
-direction, so the limit instead grows as each part of the salary is logged.) Bulk-split salary
-is already the full month (entries exist for every day). No income at all: no auto limit.
+`E = income logged this month`, unless it is under **50%** of the usual (median income of the
+last 3 months with income > 0): then the salary is taken as not in yet and `E = usual`. No
+history: E = this month. (Research suggested max(this month, median); that overstates E in a
+genuinely lower month. A plain "this month" made a ₹50 cashback logged before salary set a ₹35
+limit and fire a false 100% alert, found in review.) Bulk-split salary is already the full month.
+No income at all: no auto limit.
 
 ### M2. Auto spending limit (only when no category budgets exist; Settings toggle, default on)
 `Limit = E − max(invest goal, invested this month, 20%·E) − 10%·E`, floored at 0.
@@ -798,7 +799,8 @@ Body: rupees left, days left, rupees per day, and that the investment is separat
 ### M4. Spending pace (`spend_pace`)
 Day `d` = today, `D` = days in the month. Bulk-split expenses are already booked for the whole
 month, so only manual spend is projected: `projected = bulkSpent + manualSpent ÷ d × D`.
-`pace = spent ÷ (Limit × d ÷ D)`. Needs a limit (M2 or budgets), d ≥ 5, current month.
+`pace = spentToDate ÷ (Limit × d ÷ D)`, where `spentToDate` = manual spend + bulk splits booked
+up to today (rent split over the month is not "spent" on future days). Needs a limit (M2 or budgets), d ≥ 5, current month.
 - **risk** when projected > Limit + 10%·E (month ends below zero cash);
 - **watch** when pace ≥ 1.15 or projected > Limit.
 
@@ -810,6 +812,8 @@ month, so only manual spend is projected: `projected = bulkSpent + manualSpent �
 Thresholds of `spent ÷ Limit`: **50%, 75%, 90%, 100%** (98% was asked for; 100% replaces it so
 the last alert marks the limit itself and 98/100 don't fire back to back).
 - Each threshold fires once per month. Crossing several at once fires only the highest.
+- The limit is stored with the level. If the limit rises (salary logged, budgets added), the
+  thresholds spend is now below open again.
 - The 50% alert is pushed only when pace > 1.0 (early in the month it matters; on day 25 it
   doesn't). Otherwise it is marked as fired silently.
 - One "ahead of pace" alert when pace ≥ 1.15 and spent is between 25% and 90% of the limit, at

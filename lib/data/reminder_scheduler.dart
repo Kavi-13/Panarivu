@@ -38,6 +38,7 @@ class FakeReminderScheduler implements ReminderScheduler {
   List<PlannedReminder> scheduled = [];
   final alerts = <({int id, String title, String body})>[];
   int replaceCalls = 0;
+  int permissionRequests = 0;
   String? launch;
   bool batteryOpened = false;
   final _taps = StreamController<String>.broadcast();
@@ -49,7 +50,10 @@ class FakeReminderScheduler implements ReminderScheduler {
   @override
   Future<void> init() async {}
   @override
-  Future<bool> requestPermission() async => permission;
+  Future<bool> requestPermission() async {
+    permissionRequests++;
+    return permission;
+  }
   @override
   Future<bool> hasPermission() async => permission;
   @override

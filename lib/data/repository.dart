@@ -114,8 +114,13 @@ class SettingKeys {
   /// and the day keys of the last push and the last "ahead of pace" push.
   static const spendAlerts = 'spend_alerts_enabled';
   static String alertLevel(int monthKey) => 'spend_alert_level_$monthKey';
+  static String alertLimit(int monthKey) => 'spend_alert_limit_$monthKey';
   static const alertLastPush = 'spend_alert_last_push';
   static const alertLastPace = 'spend_alert_last_pace';
+  static const alertPermissionAsked = 'spend_alert_permission_asked';
+
+  /// Alert state belongs to this phone (what it already showed), like [deviceLocal].
+  static const _alertPrefix = 'spend_alert_';
 
   /// Settings that belong to this phone, not to the data: a restore keeps the
   /// phone's current values (reminders need this phone's notification permission).
@@ -130,5 +135,9 @@ class SettingKeys {
     spendAlerts,
     alertLastPush,
     alertLastPace,
+    alertPermissionAsked,
   };
+
+  /// True for settings a backup leaves out and a restore keeps from this phone.
+  static bool isDeviceLocal(String key) => deviceLocal.contains(key) || key.startsWith(_alertPrefix);
 }

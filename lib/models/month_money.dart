@@ -11,17 +11,20 @@ class MonthMoney {
   /// Minimum share set aside for saving and investing before spending (M2, 50/30/20).
   static const saveShare = 0.20;
 
-  /// M1: income logged this month; the median of the last 3 months with income only
-  /// when nothing is logged yet. Never plans on more than was earned this month.
+  /// A month's income below this share of the usual counts as partial (salary not in yet).
+  static const partialShare = 0.5;
+
+  /// M1: income logged this month, unless it is under half the usual (median of the last
+  /// 3 months with income): then the salary is taken as not in yet and the usual is used.
   /// [pastIncomes] are earlier months' income, most recent last.
   static int expectedIncome(int thisMonth, List<int> pastIncomes) {
-    if (thisMonth > 0) return thisMonth;
     final recent = pastIncomes.where((v) => v > 0).toList();
     final last3 = recent.length > 3 ? recent.sublist(recent.length - 3) : recent;
-    if (last3.isEmpty) return 0;
+    if (last3.isEmpty) return thisMonth;
     last3.sort();
     final mid = last3.length ~/ 2;
-    return last3.length.isOdd ? last3[mid] : (last3[mid - 1] + last3[mid]) ~/ 2;
+    final usual = last3.length.isOdd ? last3[mid] : (last3[mid - 1] + last3[mid]) ~/ 2;
+    return thisMonth >= usual * partialShare ? thisMonth : usual;
   }
 
   /// M2: E − max(invest goal, invested this month, 20%·E) − 10%·E, never below 0.
@@ -71,6 +74,14 @@ class SpendAlerts {
     return r;
   }
 
+  /// The fired level to use when the limit has changed since it was stored: a higher limit
+  /// (salary logged, budgets added) re-opens the thresholds spend is now below.
+  static int adjustFired({required int fired, required int storedLimit, required int limit, required int spent}) {
+    if (storedLimit <= 0 || limit <= storedLimit) return fired;
+    final now = reached(spent, limit);
+    return now < fired ? now : fired;
+  }
+
   /// The alert to raise now, or null. [firedLevel] is the highest threshold already
   /// handled this month; [lastPushDay] and [lastPaceDay] are day keys (0 = never).
   static SpendAlert? check({
@@ -95,15 +106,15 @@ class SpendAlerts {
 
     if (!pushedToday &&
         pace >= paceTrigger &&
-        month.spent >= limit * paceMinShare &&
+        month.spentToDate >= limit * paceMinShare &&
         month.spent * 10 < limit * 9 && // past 90% the threshold alerts say it already
         (lastPaceDay == 0 || today - lastPaceDay >= paceGapDays)) {
-      final ahead = month.spent - (limit * month.today.day ~/ month.daysInThisMonth);
+      final ahead = month.spentToDate - (limit * month.today.day ~/ month.daysInThisMonth);
       return SpendAlert(
         push: true,
         isPace: true,
         title: 'Spending is ahead of pace',
-        body: '${inr(month.spent)} spent by day ${month.today.day}, ${inr(ahead)} more than your '
+        body: '${inr(month.spentToDate)} spent by day ${month.today.day}, ${inr(ahead)} more than your '
             '${_limitName(month)} allows by now. ${_perDay(month)} If a want can wait a day, let it.',
       );
     }

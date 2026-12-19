@@ -170,7 +170,8 @@ class AppController extends ChangeNotifier {
     );
     // Spec M1/M2: plan on expected income; derive a limit only when no budgets are set.
     final expected = MonthMoney.expectedIncome(base.income, [for (final t in trend.take(trend.length - 1)) t.income]);
-    final auto = autoLimitOn && base.budgetTotal == 0
+    // Current month only: a past month keeps what it had (no auto limit was set then).
+    final auto = autoLimitOn && base.budgetTotal == 0 && base.isCurrentMonth
         ? MonthMoney.autoLimit(expectedIncome: expected, investGoal: investGoal, investedThisMonth: base.invested)
         : 0;
     summary = MonthSummary(

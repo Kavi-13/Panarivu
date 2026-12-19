@@ -41,13 +41,15 @@ MonthSummary summaryOf(List<Entry> entries, {DateTime? today, int autoLimit = 0,
 
 void main() {
   group('MonthMoney (spec M1, M2)', () {
-    test('expected income: this month; the recent median only before any income is logged', () {
+    test('expected income: this month, unless under half the usual (salary not in yet)', () {
       expect(MonthMoney.expectedIncome(rs(29850), const []), rs(29850));
       expect(MonthMoney.expectedIncome(0, [rs(30000), 0, rs(28000), rs(31000)]), rs(30000));
       expect(MonthMoney.expectedIncome(0, [rs(28000), rs(30000)]), rs(29000));
       expect(MonthMoney.expectedIncome(0, const []), 0);
       // A lower month never plans on last month's higher income (the bug the December render showed).
       expect(MonthMoney.expectedIncome(rs(29850), [rs(43350), rs(43350), rs(43350)]), rs(29850));
+      // A ₹50 cashback before salary is partial: plan on the usual (review finding).
+      expect(MonthMoney.expectedIncome(rs(50), [rs(30000), rs(30000), rs(30000)]), rs(30000));
     });
 
     test('auto limit: income − max(investing, 20%) − 10% buffer', () {
@@ -79,6 +81,19 @@ void main() {
       expect(s.bulkSpent, rs(9300));
       expect(s.projectedSpent, rs(9300) + rs(3100), reason: 'rounded to whole rupees');
       expect(s.pace, closeTo(10300 / (15500 * 10 / 31), 1e-9));
+    });
+
+    test('pace ignores bulk splits booked on future days', () {
+      // Rent ₹9,300 split ₹300/day over 31 days, ₹500 manual, day 6, limit ₹21,000.
+      final s = summaryOf([
+        for (var d = 1; d <= 31; d++)
+          Entry(kind: EntryKind.expense, amountPaise: rs(300), day: dayKey(dec(d)), category: 'Rent', batchId: 1),
+        exp(500, dec(3)),
+      ], today: dec(6), autoLimit: rs(21000));
+      expect(s.spentToDate, rs(1800 + 500));
+      expect(s.pace, closeTo(2300 / (21000 * 6 / 31), 1e-9));
+      expect(s.pace! < 1, isTrue);
+      expect(SpendAlerts.check(month: s, firedLevel: 0, lastPushDay: 0, lastPaceDay: 0), isNull);
     });
 
     test('pctFine shows one decimal under 10%', () {
@@ -121,6 +136,14 @@ void main() {
       expect(a.isPace, isTrue);
       expect(SpendAlerts.check(month: m, firedLevel: 0, lastPushDay: dayKey(dec(4)), lastPaceDay: dayKey(dec(4))), isNull);
       expect(SpendAlerts.check(month: m, firedLevel: 0, lastPushDay: dayKey(dec(1)), lastPaceDay: dayKey(dec(1))), isNotNull);
+    });
+
+    test('a higher limit re-opens thresholds spend is now below', () {
+      expect(SpendAlerts.adjustFired(fired: 100, storedLimit: rs(35), limit: rs(21035), spent: rs(3000)), 0);
+      expect(SpendAlerts.adjustFired(fired: 100, storedLimit: rs(35), limit: rs(21035), spent: rs(16000)), 75);
+      expect(SpendAlerts.adjustFired(fired: 50, storedLimit: rs(20000), limit: rs(15000), spent: rs(12000)), 50,
+          reason: 'a lower limit keeps the level; the next check fires the higher threshold');
+      expect(SpendAlerts.adjustFired(fired: 90, storedLimit: 0, limit: rs(20000), spent: rs(1000)), 90);
     });
 
     test('100% says the limit is reached; past months never alert', () {
@@ -199,6 +222,34 @@ void main() {
       alerts.dispose();
     });
 
+    test('asks for notification permission once, when the first alert is due', () async {
+      final blocked = FakeReminderScheduler(permission: false);
+      final alerts = SpendAlertController(app, blocked);
+      await alerts.init();
+      expect(blocked.permissionRequests, 1);
+      await alerts.check();
+      expect(blocked.permissionRequests, 1, reason: 'never nags');
+      blocked.permission = true;
+      await alerts.onResume();
+      expect(blocked.alerts.length, 1, reason: 'allowed in settings: the pending alert shows on resume');
+      alerts.dispose();
+    });
+
+    test('alert state stays on the phone: not in backups', () async {
+      final fake = FakeReminderScheduler();
+      final alerts = SpendAlertController(app, fake);
+      await alerts.init();
+      final backup = BackupController(app, FakeBackupFiles(), clock: () => DateTime(2026, 12, 19, 18));
+      final json = await backup.backupJson();
+      expect(json, isNot(contains('spend_alert_')));
+      alerts.dispose();
+    });
+
+    test('past months get no auto limit', () async {
+      await app.changeMonth(-1);
+      expect(app.summary.autoLimit, 0);
+    });
+
     test('Excel export: summary, entries and categories sheets', () async {
       final files = FakeBackupFiles();
       final backup = BackupController(app, files, clock: () => DateTime(2026, 12, 19, 18));
@@ -218,5 +269,26 @@ void main() {
       expect(await backup.exportExcel(allData: true, target: BackupTarget.share), isTrue);
       expect(files.sharedBytes.keys.single, 'panarivu-all-2026-12-19.xlsx');
     });
+  });
+
+  test('review scenario: cashback before salary, then salary; alerts track the real limit', () async {
+    final repo = MemoryRepository();
+    var now = DateTime(2026, 12, 2, 10);
+    // three earlier months of ₹30,000 salary
+    await repo.saveEntries([for (final m in [9, 10, 11]) inc(30000, DateTime(2026, m, 1))]);
+    await repo.saveEntries([exp(3000, dec(1)), inc(50, dec(2), 'Cashback')]);
+    final app = AppController(repo, clock: () => now);
+    await app.load();
+    expect(app.summary.limitTotal, rs(21000), reason: '₹50 is partial: plan on the usual ₹30,000');
+    final fake = FakeReminderScheduler();
+    final alerts = SpendAlertController(app, fake);
+    await alerts.init();
+    expect(fake.alerts, isEmpty, reason: '₹3,000 of ₹21,000 on day 2 is not an alert');
+    now = DateTime(2026, 12, 15, 10);
+    await repo.saveEntries([inc(30000, dec(7)), exp(19000, dec(14))]);
+    await app.load();
+    await alerts.check();
+    expect(fake.alerts.single.title, contains('reached'), reason: '₹22,000 of ₹21,035 fires 100%');
+    alerts.dispose();
   });
 }
