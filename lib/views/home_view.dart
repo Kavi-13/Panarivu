@@ -7,6 +7,7 @@ import '../controllers/nav_controller.dart';
 import '../controllers/view_models.dart';
 import '../core/format.dart';
 import '../core/theme.dart';
+import '../models/month_headline.dart';
 import 'bulk_entry_view.dart';
 import 'settings_view.dart';
 import 'expense_sheet.dart';
@@ -186,7 +187,7 @@ class _Hero extends StatelessWidget {
     final app = context.watch<AppController>();
     final s = app.summary;
     final monthName = app.monthName;
-    final safe = s.safePerDay;
+    final h = app.headline;
 
     if (!app.hasBudget) {
       return AppCard(
@@ -221,21 +222,23 @@ class _Hero extends StatelessWidget {
     return AppCard(
       padding: const EdgeInsets.all(AppSpace.xl),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(safe != null ? 'Safe to spend' : 'Spent in $monthName', style: AppText.small),
-        const SizedBox(height: 2),
-        Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
-          Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Text(inr(safe ?? s.spent), style: AppText.hero))),
-          if (safe != null) ...[
+        // Spec M7 (Q1): the same headline as Insights, so both screens agree.
+        if (h.kind == HeadlineKind.perDay) ...[
+          Text('Safe to spend', style: AppText.small),
+          const SizedBox(height: 2),
+          Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+            Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Text(inr(h.perDayPaise), style: AppText.hero.copyWith(color: h.tone?.color)))),
             const SizedBox(width: 6),
             Text('per day', style: AppText.body.copyWith(fontSize: 16, color: AppColors.muted)),
-          ],
-        ]),
-        Text(
-          safe != null
-              ? 'for the ${s.daysLeft} ${s.daysLeft == 1 ? 'day' : 'days'} left in $monthName'
-              : 'against a ${inr(s.limitTotal)} ${app.limitName}',
-          style: AppText.body,
-        ),
+          ]),
+          Text('for the ${s.daysLeft} ${s.daysLeft == 1 ? 'day' : 'days'} left in $monthName · ${app.headlineSubline!.toLowerCase()}',
+              style: AppText.body),
+        ] else ...[
+          Text(s.isCurrentMonth ? 'Safe to spend' : 'Spent in $monthName', style: AppText.small),
+          const SizedBox(height: 2),
+          Text(app.headlineText, style: AppText.cardTitle.copyWith(fontSize: 20, height: 1.3, color: h.tone?.color)),
+          if (app.headlineSubline != null) Text(app.headlineSubline!, style: AppText.body),
+        ],
         const SizedBox(height: 18),
         ThinBar(ratio: app.budgetRatio, color: status.color, height: 8),
         const SizedBox(height: AppSpace.sm),

@@ -1,7 +1,7 @@
 # Insights v2, slice S1: a calmer "This month" screen
 
 *   **Author:** Kavi-13 (Kaviraj P R)
-*   **Status:** Draft (EGM draft step, section 1 of 4)
+*   **Status:** Approved by owner; Goldfish-reviewed 2026-12-19 (see "Review Resolutions", which supersede earlier text where they differ)
 *   **Date:** 2026-12-19
 *   **Predecessor:** [`concepts_brief.md`](./concepts_brief.md) (decisions D1–D5)
 
@@ -91,13 +91,13 @@ only when cash left cannot cover the remaining days.
 
 ### CUJ 1: A tight month (the owner's December)
 
-*   **Given**: income ₹29,850, spent ₹22,198, invested ₹7,500, day 19 of 31, no category budgets,
+*   **Given**: income ₹29,850, spent ₹22,198.57, invested ₹7,500 (cash left ₹151.43), day 19 of 31, no category budgets,
     auto limit on.
 *   **When**: the owner opens Insights → This month.
 *   **Then**: the auto limit is ₹19,365 and spending is ₹22,198, so limit left is ₹0 and the lower
     of the two numbers is ₹0. The first line reads "Spending has passed your auto limit by ₹2,833"
-    and a second short line "₹151 cash left for 12 days", in red (cash left is under 5% of income).
-    The next row shows Income ₹29,850 · Spent ₹22,198 · Invested ₹7,500 · Left ₹151; then the top
+    and a second short line "About ₹12 a day of cash for 12 days", in red (cash left is under 5% of income).
+    The next row shows Income ₹29,850 · Spent ₹22,198.57 · Invested ₹7,500 · Left ₹151.43; then the top
     five categories; then "More (5)". No card repeats the ₹151.
 
 ### CUJ 2: A comfortable month
@@ -228,6 +228,53 @@ phones).
 *   **Four separate advisor engines** (relevant to the reserved screen space, built in S5).
     Rejected in the brainstorm: they mostly repeat checks A1–A14; viewpoints will regroup existing
     results and appear only when they change the action.
+
+## Review Resolutions (2026-12-19)
+
+From the Goldfish review (`review_s1/consolidated_review_report.md`). Where these differ from
+the sections above, these win.
+
+1.  **Q1 decided: Home uses the same headline.** Home's "Safe to spend" card reads
+    `MonthHeadline` too, so both screens show the same number on the same day. Q2 and Q3 are
+    closed as proposed (income prompt; payday chip removed, it is in Settings).
+2.  **Colour follows cash only.** `MonthHeadline.cashTone`: risk when cash left is under 5% of
+    planned income (zero or negative included), watch under 10%, neutral otherwise. The same
+    rule for past months. Neutral with no income or partial income. A passed limit changes the
+    words, not the colour. The Home "Left" tile uses the same function.
+3.  **Partial income.** While this month's income is under half the usual (spec M1), the
+    headline ignores cash and plans on the limit alone, in neutral colour.
+4.  **Every fact once applies to the tab's first screen.** The detail page shows the whole feed,
+    the cash-left suggestion included; "More (N)" counts the whole feed.
+5.  **More row always shows.** With no suggestions it reads "More" with "Score and 14 checks";
+    the detail page then shows "Add a few days of entries to see what to act on." The detail page
+    has no "See all 14 checks" link (Mindset is on the tab bar).
+6.  **No goals slot in S1.** G3's blocks: headline, four numbers, top five categories, More row.
+7.  **Numbers and words.** Per-day amounts round down (as `safePerDay`). Sentences:
+    *   per day: "About ₹X a day for N days" (+ "1 day"), label "from your cash left" / "from
+        your budget" / "from your auto limit";
+    *   limit passed: "Spending has passed your budget (auto limit) by ₹X", or "has used all of
+        your …" when exactly at it; second line "About ₹Y a day of cash for N days" when income
+        is logged and not partial;
+    *   income passed: "Spending and investing passed income by ₹X"; no cash: "No cash left from
+        this month's income";
+    *   past month: "₹X was left in cash at month end" / "Spending and investing ran past income
+        by ₹X";
+    *   no limit and no income: "Add this month's income to see what you can spend".
+8.  **Tests named.** Model tests in `test/month_headline_test.dart` (CUJ 1, CUJ 2, tie, partial
+    income, no income, no limit, cash exactly zero, past month above/at/below zero, tone at 5% and
+    10%); a widget test for "Show all" with six categories; the smoke test checks the headline, no
+    payday chip, and that More opens the detail page; goldens: December Insights, Home, and the new
+    detail page.
+
+## Risks & Limits
+
+*   **Home's number changes.** On a month like December the Home card moves from the limit figure
+    to the lower cash figure. Intended (Q1), but visible to the owner.
+*   **Last day of the month.** `daysLeft` is at least 1, so the last day reads "for 1 day".
+*   **The cash-left suggestion card** still has its own 5% / 10% check in `insights.dart`
+    (current-month card, different wording); it matches `cashTone` but is a second copy to keep
+    in step.
+*   **Rollback.** No data change; reverting the commit restores the old screens.
 
 ## Detailed Implementation
 

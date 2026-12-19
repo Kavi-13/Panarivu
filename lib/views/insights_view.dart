@@ -2,16 +2,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../controllers/app_controller.dart';
-import '../controllers/nav_controller.dart';
 import '../controllers/view_models.dart';
 import '../core/format.dart';
 import '../core/theme.dart';
-import '../models/insights.dart';
+import 'insight_detail_view.dart';
 import 'insight_tabs.dart';
 import 'widgets/common.dart';
-import 'widgets/mindset_metric_card.dart';
 import 'widgets/month_bar.dart';
-import 'widgets/mindset_score_card.dart';
 
 /// Insights tab: "This month" (where the income went, where the money went, the 5 most
 /// useful points), "Trends" (1 / 3 / 6 month charts) and "Mindset" (14 checks).
@@ -78,98 +75,57 @@ class _InsightsViewState extends State<InsightsView> with SingleTickerProviderSt
 class _ThisMonthTab extends StatelessWidget {
   const _ThisMonthTab();
 
-  static String _countLabel(InsightLevel l, int n) => switch (l) {
-    InsightLevel.risk => n == 1 ? '1 risk' : '$n risks',
-    InsightLevel.watch => '$n to watch',
-    InsightLevel.tip => n == 1 ? '1 tip' : '$n tips',
-    InsightLevel.win => n == 1 ? '1 win' : '$n wins',
-  };
-
-  Future<void> _pickPayday(BuildContext context, AppController app) async {
-    final d = await showPaydayPicker(context, app.payday);
-    if (d != null) await app.setPayday(d);
-  }
-
-  static void _seeAllChecks() => InsightsView.section.value = 2;
-
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppController>();
     final s = app.summary;
+    final n = app.insights.length;
     return ScreenList(
       onRefresh: app.load,
       children: [
+        const _Headline(),
         const _IncomeSplitCard(),
-        CategoryCard(total: s.spent, shares: app.spendShares),
-        if (app.insights.isEmpty)
-          const EmptyNote('Add a few days of entries to see what to act on.')
-        else ...[
-          AppCard(
-            highlight: true,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                CardTitle('${app.insights.length} things for ${app.monthName}'),
-                const SizedBox(height: AppSpace.sm),
-                Text(app.monthInOneLine, style: AppText.body),
-                const SizedBox(height: AppSpace.md),
-                Wrap(
-                  spacing: AppSpace.sm,
-                  runSpacing: AppSpace.sm,
-                  children: [for (final e in app.insightCounts.entries) Tag(_countLabel(e.key, e.value), color: e.key.color)],
-                ),
-              ],
+        CategoryCard(total: s.spent, shares: app.spendShares, maxRows: 5),
+        AppCard(
+          padding: EdgeInsets.zero,
+          child: ListTile(
+            minTileHeight: 56,
+            title: Text(n > 0 ? 'More ($n)' : 'More', style: AppText.cardTitle),
+            subtitle: Text(
+              n > 0
+                  ? '${[for (final e in app.insightCounts.entries) InsightDetailView.countLabel(e.key, e.value)].join(' · ')} · score'
+                  : 'Score and 14 checks',
+              style: AppText.small,
             ),
+            trailing: Icon(Icons.chevron_right, color: AppColors.muted),
+            onTap: () => openInsightDetail(context),
           ),
-          for (final i in app.insights)
-            AppCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Align(alignment: Alignment.centerLeft, child: i.level.tag),
-                  const SizedBox(height: AppSpace.sm),
-                  Text(i.title, style: AppText.cardTitle),
-                  const SizedBox(height: AppSpace.xs),
-                  Text(i.body, style: AppText.body),
-                  if (i.why.isNotEmpty || i.actionLabel.isNotEmpty) ...[
-                    const SizedBox(height: AppSpace.md),
-                    WhyExpander(
-                      i.why,
-                      action: i.actionLabel.isEmpty
-                          ? null
-                          : OutlinedButton(
-                              style: OutlinedButton.styleFrom(minimumSize: const Size(44, 44)),
-                              onPressed: () => context.read<NavController>().handle(i.action),
-                              child: Text(i.actionLabel),
-                            ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-        ],
-        MindsetScoreCard(score: app.mindset.score, compact: true, onMore: _seeAllChecks),
-        Wrap(
-          spacing: AppSpace.sm,
-          runSpacing: AppSpace.sm,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            TextButton.icon(
-              onPressed: _seeAllChecks,
-              icon: const Icon(Icons.insights_outlined, size: 18),
-              label: const Text('See all 14 checks'),
-            ),
-            Tooltip(
-              message: 'Used to check if you invest before spending',
-              child: ActionChip(
-                avatar: Icon(Icons.event_outlined, size: 16, color: AppColors.textSoft),
-                label: Text('Payday: ${app.payday}'),
-                onPressed: () => _pickPayday(context, app),
-              ),
-            ),
-          ],
         ),
       ],
+    );
+  }
+}
+
+/// Spec M7: one sentence on what can be spent each day, coloured by cash left only.
+class _Headline extends StatelessWidget {
+  const _Headline();
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.watch<AppController>();
+    final h = app.headline;
+    final color = h.tone?.color;
+    final sub = app.headlineSubline;
+    return AppCard(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(app.summary.isCurrentMonth ? 'Today' : app.monthName, style: AppText.small.copyWith(color: color)),
+        const SizedBox(height: AppSpace.xs),
+        Text(app.headlineText, style: AppText.cardTitle.copyWith(fontSize: 20, height: 1.3, color: color)),
+        if (sub != null) ...[
+          const SizedBox(height: AppSpace.xs),
+          Text(sub, style: AppText.body.copyWith(color: AppColors.textSoft)),
+        ],
+      ]),
     );
   }
 }
@@ -225,15 +181,7 @@ class _IncomeSplitCard extends StatelessWidget {
             ]),
           if (split.overBy > 0)
             Text('Spending and investing are ${inr(split.overBy)} more than income this month.',
-                style: AppText.body.copyWith(color: AppColors.expense))
-          else if (s.isCurrentMonth && s.income > 0)
-            Text(
-              s.left > 0
-                  ? '${inr(s.left)} cash left for ${s.daysLeft} ${s.daysLeft == 1 ? 'day' : 'days'}, '
-                      'about ${inr(app.leftPerDay)} a day. Investments are separate.'
-                  : 'No cash left from this month\'s income. Investments are separate.',
-              style: AppText.small,
-            ),
+                style: AppText.body.copyWith(color: AppColors.expense)),
         ]),
       ]),
     );

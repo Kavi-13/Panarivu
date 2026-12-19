@@ -166,14 +166,27 @@ class _TrendCard extends StatelessWidget {
 }
 
 /// "Where the money went": spend by category with bars. Insights → This month and Trends.
-class CategoryCard extends StatelessWidget {
+class CategoryCard extends StatefulWidget {
   final int total;
   final List<SpendShare> shares;
-  const CategoryCard({super.key, required this.total, required this.shares});
+
+  /// Show only this many rows, with "Show all N" (This month); null shows all (Trends).
+  final int? maxRows;
+  const CategoryCard({super.key, required this.total, required this.shares, this.maxRows});
+
+  @override
+  State<CategoryCard> createState() => _CategoryCardState();
+}
+
+class _CategoryCardState extends State<CategoryCard> {
+  bool _all = false;
 
   @override
   Widget build(BuildContext context) {
-    final cats = shares;
+    final total = widget.total;
+    final max = widget.maxRows;
+    final cut = !_all && max != null && widget.shares.length > max;
+    final cats = cut ? widget.shares.take(max).toList() : widget.shares;
     return AppCard(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         CardTitle('Where the money went', trailing: Text(inr(total), style: AppText.small)),
@@ -213,6 +226,14 @@ class CategoryCard extends StatelessWidget {
                     style: AppText.num,
                   ),
                 ]),
+              ),
+            if (cut)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  onPressed: () => setState(() => _all = true),
+                  child: Text('Show all ${widget.shares.length}'),
+                ),
               ),
           ]),
       ]),

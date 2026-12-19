@@ -2,6 +2,7 @@ import '../core/format.dart';
 import '../models/bulk_split.dart';
 import '../models/categories.dart';
 import '../models/insights.dart';
+import '../models/month_headline.dart';
 import '../models/ledger.dart';
 import '../models/mindset/score.dart';
 import 'app_controller.dart';
@@ -108,16 +109,53 @@ extension ViewModels on AppController {
   /// Whole-month limit status (same rule as each category).
   BudgetStatus get budgetStatus => budgetStatusOf(summary.spent, summary.limitTotal);
 
-  /// Spec M3 for the Home "Left" tile: risk below 5% of income (or negative), watch
-  /// below 10%, win otherwise; null with no income.
+  /// Spec M3 for the Home "Left" tile: the shared cash-left rule, with "win" for a
+  /// comfortable month; null with no income.
   InsightLevel? get leftLevel {
-    final s = summary;
-    final e = s.plannedIncome;
-    if (s.income <= 0 || e <= 0) return null;
-    if (s.left < e * 0.05) return InsightLevel.risk;
-    if (s.left < e * 0.10) return InsightLevel.watch;
-    return InsightLevel.win;
+    if (summary.income <= 0 || summary.plannedIncome <= 0) return null;
+    return MonthHeadline.cashTone(summary) ?? InsightLevel.win;
   }
+
+  /// Spec M7: the "how much can I spend each day" headline (Insights and Home).
+  MonthHeadline get headline => MonthHeadline.of(summary);
+
+  /// The headline's main sentence (spec M7 wording).
+  String get headlineText {
+    final h = headline;
+    final limit = h.limitIsAuto ? 'auto limit' : 'budget';
+    return switch (h.kind) {
+      HeadlineKind.perDay => 'About ${inr(h.perDayPaise)} a day for ${_days(h.days)}',
+      HeadlineKind.limitPassed => h.overByPaise > 0
+          ? 'Spending has passed your $limit by ${inr(h.overByPaise)}'
+          : 'Spending has used all of your $limit',
+      HeadlineKind.incomePassed => 'Spending and investing passed income by ${inr(h.overByPaise)}',
+      HeadlineKind.noCash => 'No cash left from this month\'s income',
+      HeadlineKind.monthEndLeft => '${inr(h.cashLeftPaise ?? 0)} was left in cash at month end',
+      HeadlineKind.monthEndOver => 'Spending and investing ran past income by ${inr(h.overByPaise)}',
+      HeadlineKind.needIncome => 'Add this month\'s income to see what you can spend',
+    };
+  }
+
+  /// The headline's second line: where the per-day figure comes from, or the cash per day
+  /// when the limit is passed. Null when there is nothing to add.
+  String? get headlineSubline {
+    final h = headline;
+    switch (h.kind) {
+      case HeadlineKind.perDay:
+        return switch (h.source) {
+          HeadlineSource.cash => 'From your cash left',
+          _ => h.limitIsAuto ? 'From your auto limit' : 'From your budget',
+        };
+      case HeadlineKind.limitPassed:
+        final perDay = h.cashPerDayPaise;
+        if (perDay == null) return null;
+        return perDay > 0 ? 'About ${inr(perDay)} a day of cash for ${_days(h.days)}' : 'No cash left for the ${_days(h.days)} to go';
+      default:
+        return null;
+    }
+  }
+
+  static String _days(int n) => n == 1 ? '1 day' : '$n days';
 
   /// Cash left per remaining day of the month (0 when none left or the month is over).
   int get leftPerDay => summary.left <= 0 || summary.daysLeft == 0 ? 0 : summary.left ~/ summary.daysLeft;

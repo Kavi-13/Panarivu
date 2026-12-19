@@ -821,6 +821,29 @@ the last alert marks the limit itself and 98/100 don't fire back to back).
 - At most one push per day. Checked when entries change (the app is offline; there is no
   background job), current month only.
 
+### M7. Insights headline (v1.10, also Home's "Safe to spend" card)
+One sentence answering "how much can I spend each day?". Pure function of the month summary
+(`lib/models/month_headline.dart`). Per-day amounts round down; days = days after today, at
+least 1.
+- **Current month.** `limit per day` = max(limit − spent, 0) ÷ days when a limit exists (budgets,
+  else the M2 auto limit). `cash per day` = max(cash left, 0) ÷ days when income is logged and
+  is not partial (M1: not under half the usual). Neither: "Add this month's income to see what you
+  can spend". Otherwise take the **lower** of the two (tie: cash, it is real money):
+  - above zero: "About ₹X a day for N days", labelled from your cash left / budget / auto limit;
+  - zero, from the limit: "Spending has passed your budget (auto limit) by ₹(spent − limit)",
+    second line "About ₹Y a day of cash for N days" when cash is known;
+  - zero, from cash: "Spending and investing passed income by ₹(−left)", or "No cash left from
+    this month's income" when left is exactly zero.
+- **Past month.** "₹X was left in cash at month end", or "Spending and investing ran past
+  income by ₹X".
+- **Colour (one rule, also the Home "Left" tile):** red when cash left < 5% of planned income
+  (zero or negative included), amber under 10%, neutral otherwise; neutral with no or partial
+  income. A passed limit changes the words, never the colour.
+
+On the Insights "This month" tab the headline, four numbers (income, spent, invested, left) and
+the top five categories come first; the ranked feed (Part 4, at most 5) moves to a "This month in
+detail" page behind one "More (N)" row.
+
 ### Ordering
 M3, M4, M5 rank before every other rule of the same level (liquidity first, then overspending),
 then Part 4 applies (risk first, at most 5).

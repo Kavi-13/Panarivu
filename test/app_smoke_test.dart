@@ -94,11 +94,20 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(tab('Insights'));
     await tester.pumpAndSettle();
-    // This month: where the income went, where the money went, payday chip.
-    expect(find.textContaining('went'), findsWidgets);
+    // This month (spec M7): headline, money row, categories, More; no payday chip.
+    expect(find.text('Today'), findsOneWidget);
     expect(find.text('Where the money went'), findsOneWidget);
-    await tester.dragUntilVisible(find.textContaining('Payday'), find.byType(Scrollable).hitTestable().first, const Offset(0, -300));
-    expect(find.textContaining('Payday'), findsOneWidget);
+    expect(find.textContaining('Payday'), findsNothing);
+    await tester.tap(find.text('Show all 6'));
+    await tester.pumpAndSettle();
+    expect(find.text('Show all 6'), findsNothing);
+    final more = find.textContaining('More');
+    await tester.dragUntilVisible(more, find.byType(Scrollable).hitTestable().first, const Offset(0, -300));
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+    expect(find.text('This month in detail'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Trends'));
     await tester.pumpAndSettle();
     expect(find.text('Real income'), findsOneWidget);
