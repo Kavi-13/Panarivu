@@ -284,7 +284,7 @@ class _Details extends StatelessWidget {
         ),
         const SizedBox(height: AppSpace.lg),
         FilledButton(
-          onPressed: problem == null ? () => c.pay() : null,
+          onPressed: problem == null ? () => _payTapped(context, c, upiApp?.name) : null,
           style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(54)),
           child: Text(problem ?? 'Pay ${inr(c.amount ?? 0)} with ${upiApp?.name ?? 'UPI app'}'),
         ),
@@ -418,4 +418,33 @@ class _Ask extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Gallery-route apps (Paytm, PhonePe on some phones) refuse a shared QR image, so they open
+/// on their home screen. Say the three steps first, so the user knows what to tap there.
+Future<void> _payTapped(BuildContext context, PayController c, String? appName) async {
+  if (c.viaGallery) {
+    final app = appName ?? 'your UPI app';
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('In $app, scan the QR from your gallery'),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('$app doesn\'t take the QR directly. We save it to your gallery, then open $app.', style: AppText.body),
+          const SizedBox(height: AppSpace.md),
+          Text('1. Tap Scan QR', style: AppText.rowLabel),
+          Text('2. Tap the gallery icon', style: AppText.rowLabel),
+          Text('3. Pick the newest QR (Panarivu folder)', style: AppText.rowLabel),
+          const SizedBox(height: AppSpace.md),
+          Text('Pay, then come back. The QR is deleted from your gallery afterwards.', style: AppText.small),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text('Open $app')),
+        ],
+      ),
+    );
+    if (go != true) return;
+  }
+  await c.pay();
 }
