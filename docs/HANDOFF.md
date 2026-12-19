@@ -52,6 +52,6 @@ secrets), README with marketing, team brief (`docs/marketing/team-brief/`), prod
 ## Open with the owner
 
 * Merge the PR for this branch; add CI signing secrets.
-* Payment confirmation: owner asked about Gmail scraping + a Reconcile screen (see chat of
-  2026-12-19; recommendation recorded in `docs/design/reconcile-notes.md`).
+* Payment confirmation: **decided, no email.** Next slice candidate: notification listener +
+  Reconcile screen (`docs/design/reconcile-notes.md`).
 * SMS research: `docs/research_sms_and_statement_import.md`.

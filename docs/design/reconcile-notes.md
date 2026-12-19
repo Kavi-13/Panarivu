@@ -1,4 +1,7 @@
-# Payment confirmation and a Reconcile screen: notes (2026-12-19, not approved)
+# Payment confirmation and a Reconcile screen: notes (2026-12-19)
+
+**Owner decision (2026-12-19): no email.** Gmail is out. Build the notification listener as the
+evidence source, with the Reconcile screen below. SMS stays a later, optional source.
 
 Owner's idea: instead of asking "Did the payment go through?", read each payment's email (Gmail)
 by time and rupees; a separate Reconcile screen shows paid / failed / cancelled; a confirmed
