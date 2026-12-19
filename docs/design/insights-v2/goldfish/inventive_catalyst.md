@@ -1,0 +1,7 @@
+# Goldfish: Inventive Catalyst, BRAINSTORM (did not open source files)
+1 MAJOR advisors vs clutter: advisors run silently producing typed findings; main screen shows a dissent ONLY when it changes the action; all agree -> nothing (chip "4 of 4 agree" behind tap). Needs a documented "changes the action" rule.
+2 MAJOR privacy vs live rate: GoldRateSource interface; bundled seed + last good fallback; plain GET, no params/headers/ids; ±15-20% band; failure never blocks goal maths; "as of" always.
+3 BLOCKER for goals screen, honest progress: show only knowable facts: "contributed ₹X of ₹Y needed (at 0% return)", assumed-return gap as separate labelled band. Gold: optional "grams bought" field on goal-linked entries -> real grams when filled, else rupees converted at today's rate. Status = contribution pace vs plan pace (pure arithmetic).
+4 MAJOR impossible goal vs calm month-end: compute feasible schedule; show smallest single fix (date shift, or grams 8 -> 6); tie month-end to goal: "₹2k left, give it to Appa Amma goal?". IFR: never show an unreachable goal without the nearest reachable one.
+5 MAJOR research quality vs no runtime AI: ship research as a versioned data table (rates, thresholds, horizons, wording templates) with "reviewed on" date; yearly refresh; drop/flag [U].
+Small: one goal per category or % split (double counting); reuse tag + Why? behind "remaining suggestions (N)".
