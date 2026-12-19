@@ -114,7 +114,7 @@ void main() {
 
     test('messages carry the numbers', () {
       final win = MindsetMetrics.savingsRate(keptRate(0.30).history());
-      expect(win.body, contains('You kept 30% of your income over the last 3 months'));
+      expect(win.body, contains('You saved or invested 30% of your income over the last 3 months'));
       expect(win.body, contains('28–38 years away'));
       final tip = MindsetMetrics.savingsRate(keptRate(0.10).history());
       expect(tip.body, contains('51–60+ years'), reason: 'display is capped at 60 ("60+ years")');

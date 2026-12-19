@@ -7,6 +7,7 @@ import 'controllers/app_controller.dart';
 import 'controllers/lock_controller.dart';
 import 'controllers/nav_controller.dart';
 import 'controllers/reminder_controller.dart';
+import 'controllers/spend_alert_controller.dart';
 import 'core/theme.dart';
 import 'views/budgets_view.dart';
 import 'views/home_view.dart';
@@ -51,6 +52,7 @@ class _BudgetAppState extends State<BudgetApp> with WidgetsBindingObserver {
       case AppLifecycleState.resumed:
         lock?.onResume();
         context.read<ReminderController?>()?.onResume();
+        context.read<SpendAlertController?>()?.onResume();
       case AppLifecycleState.hidden || AppLifecycleState.paused:
         lock?.onBackground();
       case _:

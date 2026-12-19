@@ -754,6 +754,73 @@ missing months.
 
 ---
 
+## Part 4b: Month money signals (v1.9)
+
+Added after a real month: income ₹29,850, spent ₹22,198, invested ₹7,500, cash left ₹151
+(0.5%). The app showed "Kept 26%" (investment counted as kept) and a savings-rate win, so the
+user felt fine with ₹151 for 12 days. These rules keep **invested** and **cash left** apart and
+warn early. Research notes (2026-12, sources linked):
+- Liquid savings is the variable most closely correlated with financial well-being (CFPB
+  research, correlation only): https://www.aspeninstitute.org/blog-posts/five-lessons-about-financial-well-being/ ;
+  https://files.consumerfinance.gov/f/documents/cfpb_mem_emergency-savings-financial-security_report_2022-3.pdf
+- 50/30/20 (Warren and Tyagi, 2005): savings and investing together 20%.
+- Alert fatigue: ~10% of users turn notifications off at 1 push a week, ~37% at 2–5
+  (Localytics 2017, self-reported). Keep finance alerts to a handful a month.
+- Overdraft text alerts reduced overdrafts (Grubb et al.); narrow alerts can shift costs
+  elsewhere (Medina, RFS 2021). Alerts work, but only with a clear action.
+- Ostrich effect: people check money less after bad news (Karlsson, Loewenstein and Seppi).
+  So wording is neutral, factual and gives one action.
+- About 75% of 276 Indian respondents said UPI makes them spend more (arXiv 2401.09937,
+  self-reported): pain of paying.
+The 10% buffer, the 1.15 pace trigger and the other cut-offs below are design choices, not
+published standards.
+
+### M1. Expected income E
+`E = max(income logged this month, median income of the last 3 months with income > 0)`.
+Bulk-split salary is already the full month (entries exist for every day). No income at all:
+no auto limit, the Home card asks the user to add income.
+
+### M2. Auto spending limit (only when no category budgets exist; Settings toggle, default on)
+`Limit = E − max(invest goal, invested this month, 20%·E) − 10%·E`, floored at 0.
+Pay yourself first, then keep a 10% cash buffer. With no investment that is 70% of E.
+Example: 29,850 − 7,500 − 2,985 = ₹19,365. When category budgets exist, they are the limit
+and M2 is not used.
+
+### M3. Cash left
+`Left = income − spent − invested` for the month. Shown on Home instead of "Kept %", with its
+share of income. Signal (`cash_left`): current month, days left ≥ 1, income > 0:
+- **risk** when Left < 5% of E (Left ≤ 0 included);
+- **watch** when Left < 10% of E.
+Body: rupees left, days left, rupees per day, and that the investment is separate.
+
+### M4. Spending pace (`spend_pace`)
+Day `d` = today, `D` = days in the month. Bulk-split expenses are already booked for the whole
+month, so only manual spend is projected: `projected = bulkSpent + manualSpent ÷ d × D`.
+`pace = spent ÷ (Limit × d ÷ D)`. Needs a limit (M2 or budgets), d ≥ 5, current month.
+- **risk** when projected > Limit + 10%·E (month ends below zero cash);
+- **watch** when pace ≥ 1.15 or projected > Limit.
+
+### M5. Spending share of income (`spend_share`)
+`spent ÷ E > 70%` → **watch** (50/30/20 needs + wants, with the buffer above). Skipped when
+`cash_left` already fired at risk (same message).
+
+### M6. Spend alerts (push notifications, Settings toggle, default on)
+Thresholds of `spent ÷ Limit`: **50%, 75%, 90%, 100%** (98% was asked for; 100% replaces it so
+the last alert marks the limit itself and 98/100 don't fire back to back).
+- Each threshold fires once per month. Crossing several at once fires only the highest.
+- The 50% alert is pushed only when pace > 1.0 (early in the month it matters; on day 25 it
+  doesn't). Otherwise it is marked as fired silently.
+- One "ahead of pace" alert when pace ≥ 1.15 and spent is between 25% and 90% of the limit, at
+  most once in 7 days (past 90% the threshold alerts already say it).
+- At most one push per day. Checked when entries change (the app is offline; there is no
+  background job), current month only.
+
+### Ordering
+M3, M4, M5 rank before every other rule of the same level (liquidity first, then overspending),
+then Part 4 applies (risk first, at most 5).
+
+---
+
 ## Part 5: Mapping table
 
 | # | Algorithm | Thinker(s) | Principle | Key threshold(s) | Primary source |
@@ -772,6 +839,7 @@ missing months.
 | A12 | Conscious spending split | Ramit Sethi; 50/30/20 (India) | Conscious spending; mental accounting | needs ≤ 60%, wants 20–35%, kept ≥ 20% | iwillteachyoutoberich.com/conscious-spending/ |
 | A13 | Barbell balance | Taleb; Buffett; Bogle; Naval | Barbell; margin of safety; ownership | safe base ≥ 3–6 months before growth; top category ≥ 80% | en.wikipedia.org/wiki/Antifragile_(book) |
 | A14 | Wealth Mindset Score | Housel (all) | Reasonable > rational; habits over returns | bands 40 / 60 / 80; ≥ 60 weight available | (composite of the above) |
+| M2–M6 | Month money signals | Warren and Tyagi; CFPB; Prelec and Loewenstein | Pay yourself first, keep liquid cash, pace | buffer 10%; cash 5% / 10%; pace 1.15; spend 70%; alerts 50/75/90/100% | Part 4b |
 
 ## Part 6: Implementation notes (for later; no code changed)
 - Put the pure calculators in `lib/models/` (for example `mindset_metrics.dart`) and

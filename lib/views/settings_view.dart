@@ -5,6 +5,7 @@ import '../controllers/app_controller.dart';
 import '../controllers/backup_controller.dart';
 import '../controllers/lock_controller.dart';
 import '../controllers/reminder_controller.dart';
+import '../controllers/spend_alert_controller.dart';
 import '../core/format.dart';
 import '../core/theme.dart';
 import '../models/backup.dart';
@@ -27,6 +28,7 @@ class SettingsView extends StatelessWidget {
     final reminders = context.watch<ReminderController?>();
     final backup = context.watch<BackupController?>();
     final lock = context.watch<LockController?>();
+    final alerts = context.watch<SpendAlertController?>();
     return Scaffold(
       appBar: AppBar(title: const Text('Settings')),
       body: ScreenList(children: [
@@ -86,9 +88,124 @@ class SettingsView extends StatelessWidget {
             ),
           ]),
         ),
+        _LimitsCard(app: app, alerts: alerts),
         if (reminders != null) _ReminderCard(reminders),
         if (backup != null) _BackupCard(backup),
+        if (backup != null) _ExcelCard(backup),
         if (lock != null) _LockCard(lock),
+      ]),
+    );
+  }
+}
+
+/// Settings → Spending limit and alerts (spec M2, M6).
+class _LimitsCard extends StatelessWidget {
+  const _LimitsCard({required this.app, required this.alerts});
+  final AppController app;
+  final SpendAlertController? alerts;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = app.summary;
+    final hasBudgets = s.budgetTotal > 0;
+    final a = alerts;
+    return AppCard(
+      padding: EdgeInsets.zero,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        SwitchListTile(
+          secondary: const Icon(Icons.auto_awesome_outlined),
+          title: const Text('Auto limit from income'),
+          subtitle: Text(hasBudgets
+              ? 'Off this month: your budgets are the limit.'
+              : 'When no budgets are set: income minus investing (at least 20%) and a 10% cash buffer.'
+                  '${s.limitIsAuto ? ' This month: ${inr(s.limitTotal)}.' : ''}'),
+          value: app.autoLimitOn,
+          onChanged: app.setAutoLimit,
+        ),
+        if (a != null) ...[
+          Divider(height: 1, color: AppColors.hairline),
+          SwitchListTile(
+            secondary: const Icon(Icons.notification_important_outlined),
+            title: const Text('Spending alerts'),
+            subtitle: const Text('At 50, 75, 90 and 100% of the month\'s limit, and when spending runs ahead of pace. '
+                'At most one a day.'),
+            value: a.enabled,
+            onChanged: a.setEnabled,
+          ),
+          if (a.enabled && !a.permissionGranted)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(AppSpace.lg, 0, AppSpace.lg, AppSpace.lg),
+              child: Text('Notifications are blocked for Panarivu. Allow them in Android settings to get alerts.',
+                  style: AppText.small.copyWith(color: AppColors.warn)),
+            ),
+        ],
+      ]),
+    );
+  }
+}
+
+/// Settings → Download as Excel: the viewed month or everything, saved or shared.
+class _ExcelCard extends StatefulWidget {
+  const _ExcelCard(this.backup);
+  final BackupController backup;
+  @override
+  State<_ExcelCard> createState() => _ExcelCardState();
+}
+
+class _ExcelCardState extends State<_ExcelCard> {
+  bool _all = false;
+
+  Future<void> _run(BackupTarget target) async {
+    try {
+      final ok = await widget.backup.exportExcel(allData: _all, target: target);
+      if (ok && mounted) toast(context, target == BackupTarget.save ? 'Excel file saved' : 'Excel file shared');
+    } catch (_) {
+      if (mounted) toast(context, 'Could not make the Excel file. Try again.');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.watch<AppController>();
+    final busy = widget.backup.busy;
+    return AppCard(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        CardTitle('Download as Excel'),
+        const SizedBox(height: AppSpace.xs),
+        Text('A summary per month, every entry, and spend by category. Opens in Excel, Google Sheets or WPS.',
+            style: AppText.small),
+        const SizedBox(height: AppSpace.md),
+        SizedBox(
+          width: double.infinity,
+          child: SegmentedButton<bool>(
+            style: segmentedStyle,
+            showSelectedIcon: false,
+            segments: [
+              ButtonSegment(value: false, label: Text(monthTitle.format(app.month), maxLines: 1, overflow: TextOverflow.ellipsis)),
+              const ButtonSegment(value: true, label: Text('All data')),
+            ],
+            selected: {_all},
+            onSelectionChanged: (v) => setState(() => _all = v.first),
+          ),
+        ),
+        const SizedBox(height: AppSpace.md),
+        Row(children: [
+          Expanded(
+            child: FilledButton.icon(
+              onPressed: busy ? null : () => _run(BackupTarget.save),
+              icon: const Icon(Icons.download_outlined),
+              label: const Text('Download'),
+            ),
+          ),
+          const SizedBox(width: AppSpace.sm),
+          Expanded(
+            child: OutlinedButton.icon(
+              onPressed: busy ? null : () => _run(BackupTarget.share),
+              icon: const Icon(Icons.share_outlined),
+              label: const Text('Share'),
+            ),
+          ),
+        ]),
       ]),
     );
   }

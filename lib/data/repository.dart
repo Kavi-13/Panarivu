@@ -107,6 +107,16 @@ class SettingKeys {
   static const lastBackupAt = 'backup_last_at';
   static const backupNudgeUntil = 'backup_nudge_until';
 
+  /// Spec M2: derive a spending limit from income when there are no budgets (0/1, default 1).
+  static const autoLimit = 'auto_limit_enabled';
+
+  /// Spec M6: spending alerts (0/1, default 1), the highest threshold handled per month,
+  /// and the day keys of the last push and the last "ahead of pace" push.
+  static const spendAlerts = 'spend_alerts_enabled';
+  static String alertLevel(int monthKey) => 'spend_alert_level_$monthKey';
+  static const alertLastPush = 'spend_alert_last_push';
+  static const alertLastPace = 'spend_alert_last_pace';
+
   /// Settings that belong to this phone, not to the data: a restore keeps the
   /// phone's current values (reminders need this phone's notification permission).
   static const deviceLocal = {
@@ -117,5 +127,8 @@ class SettingKeys {
     reminderDays,
     reminderMissed,
     reminderBatteryTipShown,
+    spendAlerts,
+    alertLastPush,
+    alertLastPace,
   };
 }

@@ -3,8 +3,10 @@ import 'package:intl/intl.dart';
 
 import '../core/format.dart';
 import '../data/backup_files.dart';
+import '../data/excel_export.dart';
 import '../data/repository.dart';
 import '../models/backup.dart';
+import '../models/categories.dart';
 import 'app_controller.dart';
 
 /// How the backup file leaves the phone.
@@ -114,6 +116,38 @@ class BackupController extends ChangeNotifier {
           await _repo.setInt(SettingKeys.lastBackupAt, lastBackupAt!.millisecondsSinceEpoch);
         }
         return ok;
+      });
+
+  static const excelMime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+  /// The viewed month only, or every entry on the phone.
+  String excelFileName({required bool allData}) => allData
+      ? 'panarivu-all-${DateFormat('yyyy-MM-dd').format(clock())}.xlsx'
+      : 'panarivu-${DateFormat('yyyy-MM').format(app.month)}.xlsx';
+
+  /// The Excel workbook (Summary, Entries, Categories) for the viewed month or all data.
+  Future<Uint8List> excelBytes({required bool allData}) async {
+    final m = app.month;
+    final from = allData ? 0 : dayKey(m);
+    final to = allData ? dayKey(clock()) + 3660 : dayKey(DateTime(m.year, m.month, daysInMonth(m)));
+    final entries = await _repo.entriesBetween(from, to);
+    final people = await _repo.people();
+    final cats = await _repo.categories();
+    return ExcelExport.build(
+      entries: entries,
+      personNames: {for (final p in people) if (p.id != null) p.id!: p.name},
+      categoryKinds: {for (final c in cats) if (c.type == MasterType.expense) c.name: c.kind},
+    );
+  }
+
+  /// Builds the Excel file and hands it to Android. False if the user cancelled.
+  Future<bool> exportExcel({required bool allData, BackupTarget target = BackupTarget.save}) => _busy(() async {
+        final bytes = await excelBytes(allData: allData);
+        final name = excelFileName(allData: allData);
+        return switch (target) {
+          BackupTarget.save => files.saveBytes(name, bytes, excelMime),
+          BackupTarget.share => files.shareBytes(name, bytes, excelMime),
+        };
       });
 
   /// Lets the user pick a backup file and reads it. Null if cancelled.

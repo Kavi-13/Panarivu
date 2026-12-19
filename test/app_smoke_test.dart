@@ -88,18 +88,22 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Insights has Overview, Mindset and Notes tabs', (tester) async {
+  testWidgets('Insights has This month, Trends and Mindset tabs', (tester) async {
     final app = await _seededApp();
     await tester.pumpWidget(_shell(app));
     await tester.pumpAndSettle();
     await tester.tap(tab('Insights'));
     await tester.pumpAndSettle();
-    expect(find.text('Real income'), findsOneWidget); // Overview
+    // This month: where the income went, where the money went, payday chip.
+    expect(find.textContaining('went'), findsWidgets);
+    expect(find.text('Where the money went'), findsOneWidget);
+    await tester.dragUntilVisible(find.textContaining('Payday'), find.byType(Scrollable).hitTestable().first, const Offset(0, -300));
+    expect(find.textContaining('Payday'), findsOneWidget);
+    await tester.tap(find.text('Trends'));
+    await tester.pumpAndSettle();
+    expect(find.text('Real income'), findsOneWidget);
     await tester.tap(find.text('Mindset'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Notes'));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('Payday'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

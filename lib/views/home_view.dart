@@ -25,7 +25,6 @@ class HomeView extends StatelessWidget {
   Widget build(BuildContext context) {
     final app = context.watch<AppController>();
     final s = app.summary;
-    final kept = s.keptRatio;
     return Scaffold(
       appBar: MonthAppBar(actions: [
         IconButton(
@@ -79,7 +78,12 @@ class HomeView extends StatelessWidget {
             ),
           PairRow(
             StatTile(label: 'Invested', value: inr(s.invested), valueColor: AppColors.invest),
-            StatTile(label: 'Kept', value: kept == null ? '—' : pct(kept)),
+            StatTile(
+              label: 'Left',
+              value: inr(s.left),
+              valueColor: app.leftLevel?.color,
+              caption: s.income > 0 ? '${pctFine(s.left / s.income)} of income' : 'Add income to see it',
+            ),
           ),
           AppCard(
             padding: const EdgeInsets.fromLTRB(AppSpace.md, AppSpace.lg, AppSpace.md, 14),
@@ -134,6 +138,7 @@ class HomeView extends StatelessWidget {
   }
 
   static String _people(int n) => n == 1 ? '1 person' : '$n people';
+
 
   static void _openPeople(BuildContext context) => context.read<NavController>().go(AppTab.people);
 }
@@ -228,7 +233,7 @@ class _Hero extends StatelessWidget {
         Text(
           safe != null
               ? 'for the ${s.daysLeft} ${s.daysLeft == 1 ? 'day' : 'days'} left in $monthName'
-              : 'against a ${inr(s.budgetTotal)} budget',
+              : 'against a ${inr(s.limitTotal)} ${app.limitName}',
           style: AppText.body,
         ),
         const SizedBox(height: 18),
@@ -239,12 +244,29 @@ class _Hero extends StatelessWidget {
           const SizedBox(width: AppSpace.sm),
           Flexible(
             child: Text(
-              over ? '${inr(-s.budgetLeft)} over ${inr(s.budgetTotal)}' : '${inr(s.budgetLeft)} left of ${inr(s.budgetTotal)}',
+              over ? '${inr(-s.budgetLeft)} over ${inr(s.limitTotal)}' : '${inr(s.budgetLeft)} left of ${inr(s.limitTotal)}',
               textAlign: TextAlign.right,
               style: AppText.body.copyWith(fontSize: 13, color: over ? AppColors.expense : AppColors.textSoft),
             ),
           ),
         ]),
+        if (s.limitIsAuto) ...[
+          const SizedBox(height: AppSpace.md),
+          InkWell(
+            onTap: () => context.read<NavController>().go(AppTab.budgets),
+            child: Row(children: [
+              Icon(Icons.auto_awesome_outlined, size: 16, color: AppColors.muted),
+              const SizedBox(width: AppSpace.sm),
+              Expanded(
+                child: Text(
+                  'Auto limit: income ${inr(s.plannedIncome)} minus investing and a 10% cash buffer. '
+                  'Set budgets to use your own.',
+                  style: AppText.label,
+                ),
+              ),
+            ]),
+          ),
+        ],
       ]),
     );
   }

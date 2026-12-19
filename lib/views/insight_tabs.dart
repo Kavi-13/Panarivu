@@ -12,7 +12,7 @@ import 'widgets/data_table_sheet.dart';
 import 'widgets/mindset_metric_card.dart';
 import 'widgets/mindset_score_card.dart';
 
-/// Insights → "Overview": KPIs and charts for the viewed month and the 3 / 6 months
+/// Insights → "Trends": KPIs and charts for the viewed month and the 3 / 6 months
 /// ending at it.
 class OverviewTab extends StatefulWidget {
   const OverviewTab({super.key});
@@ -69,7 +69,7 @@ class _OverviewTabState extends State<OverviewTab> with AutomaticKeepAliveClient
           ),
         ),
         _TrendCard(trend: app.trend, summary: s),
-        _CategoryCard(total: s.spent, shares: app.spendShares),
+        CategoryCard(total: s.spent, shares: app.spendShares),
         _DailyCard(summary: s),
       ],
     );
@@ -165,10 +165,11 @@ class _TrendCard extends StatelessWidget {
   }
 }
 
-class _CategoryCard extends StatelessWidget {
+/// "Where the money went": spend by category with bars. Insights → This month and Trends.
+class CategoryCard extends StatelessWidget {
   final int total;
   final List<SpendShare> shares;
-  const _CategoryCard({required this.total, required this.shares});
+  const CategoryCard({super.key, required this.total, required this.shares});
 
   @override
   Widget build(BuildContext context) {

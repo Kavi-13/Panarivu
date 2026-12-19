@@ -99,13 +99,31 @@ extension ViewModels on AppController {
 
   // ---- budgets ----
 
-  bool get hasBudget => summary.budgetTotal > 0;
+  /// A month limit exists: category budgets, or the auto limit from income (spec M2).
+  bool get hasBudget => summary.limitTotal > 0;
 
-  /// Spent / total budget (0 when there is no budget).
-  double get budgetRatio => hasBudget ? summary.spent / summary.budgetTotal : 0;
+  /// Spent / month limit (0 when there is none).
+  double get budgetRatio => hasBudget ? summary.spent / summary.limitTotal : 0;
 
-  /// Whole-month budget status (same rule as each category).
-  BudgetStatus get budgetStatus => budgetStatusOf(summary.spent, summary.budgetTotal);
+  /// Whole-month limit status (same rule as each category).
+  BudgetStatus get budgetStatus => budgetStatusOf(summary.spent, summary.limitTotal);
+
+  /// Spec M3 for the Home "Left" tile: risk below 5% of income (or negative), watch
+  /// below 10%, win otherwise; null with no income.
+  InsightLevel? get leftLevel {
+    final s = summary;
+    final e = s.plannedIncome;
+    if (s.income <= 0 || e <= 0) return null;
+    if (s.left < e * 0.05) return InsightLevel.risk;
+    if (s.left < e * 0.10) return InsightLevel.watch;
+    return InsightLevel.win;
+  }
+
+  /// Cash left per remaining day of the month (0 when none left or the month is over).
+  int get leftPerDay => summary.left <= 0 || summary.daysLeft == 0 ? 0 : summary.left ~/ summary.daysLeft;
+
+  /// "against your budget" or "against your auto limit" for the Home card.
+  String get limitName => summary.limitIsAuto ? 'auto limit' : 'budget';
 
   /// Every active category with this month's spend and limit (Budgets screen), in name order.
   /// Archived or deleted categories still appear while they have spend or a limit this month,
@@ -163,6 +181,24 @@ extension ViewModels on AppController {
     ..sort((a, b) => b.spent.compareTo(a.spent));
 
   /// This month's spend per category, largest first.
+  /// Spec M3 for Insights → This month: where the month's income went. Shares are of
+  /// income, or of the total out when spending and investing exceed income.
+  ({List<({String label, int amount, double share})> parts, int base, int overBy}) get incomeSplit {
+    final s = summary;
+    final out = s.spent + s.invested;
+    final base = s.income >= out ? s.income : out;
+    double sh(int v) => base <= 0 ? 0 : v / base;
+    return (
+      parts: [
+        (label: 'Spent', amount: s.spent, share: sh(s.spent)),
+        (label: 'Invested', amount: s.invested, share: sh(s.invested)),
+        if (s.left > 0) (label: 'Left', amount: s.left, share: sh(s.left)),
+      ],
+      base: base,
+      overBy: out > s.income ? out - s.income : 0,
+    );
+  }
+
   List<SpendShare> get spendShares {
     final cats = summary.spentByCategory; // already sorted, largest first
     final total = summary.spent;
@@ -232,15 +268,20 @@ extension ViewModels on AppController {
   /// Short summary sentence for the top of Insights.
   String get monthInOneLine {
     final s = summary;
-    final kept = s.keptRatio;
-    final first = kept == null
-        ? 'No income logged yet'
-        : (kept < 0 ? 'You spent more than you earned' : 'You kept ${pct(kept)}');
+    // Spec M3: investing and cash left are said apart, never as one "kept" figure.
+    final String first;
+    if (s.income <= 0) {
+      first = 'No income logged yet';
+    } else if (s.left < 0) {
+      first = 'Spending and investing are ${inr(-s.left)} more than income';
+    } else {
+      first = 'You invested ${pctFine(s.invested / s.income)} and have ${pctFine(s.left / s.income)} of income left in cash';
+    }
     String pace = '';
-    if (s.budgetTotal > 0 && s.isCurrentMonth) {
-      pace = s.spent <= s.pacePerDay * s.lastLoggableDay ? ' and spending is on pace' : ' and spending is ahead of pace';
-    } else if (s.budgetTotal > 0 && s.isPastMonth) {
-      pace = s.spent <= s.budgetTotal ? ' and stayed within budget' : ' and went over budget';
+    if (s.limitTotal > 0 && s.isCurrentMonth) {
+      pace = s.spent <= s.pacePerDay * s.lastLoggableDay ? ', spending on pace' : ', spending ahead of pace';
+    } else if (s.limitTotal > 0 && s.isPastMonth) {
+      pace = s.spent <= s.limitTotal ? ', within the limit' : ', over the limit';
     }
     final urgent = [for (final i in insights) if (i.level == InsightLevel.risk || i.level == InsightLevel.watch) i.title];
     final String next;
