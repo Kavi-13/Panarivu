@@ -228,3 +228,91 @@ phones).
 *   **Four separate advisor engines** (relevant to the reserved screen space, built in S5).
     Rejected in the brainstorm: they mostly repeat checks A1–A14; viewpoints will regroup existing
     results and appear only when they change the action.
+
+## Detailed Implementation
+
+All amounts stay integer paise. No schema, backup or settings change. Order: spec first, then
+model and tests, then views, then screenshots and version.
+
+1.  **`docs/money_mindset_algorithms.md`** (change). Add section **M7. Insights headline** under
+    Part 4b with the rule in "The headline rule" above (current month, past month, tone), and one
+    line in Part 4 saying the This month tab renders the feed on a separate detail page. Why:
+    `CLAUDE.md` requires the spec to change before the code.
+
+2.  **`lib/models/month_headline.dart`** (new). Pure class, no Flutter imports:
+    ```
+    enum HeadlineKind { perDay, limitPassed, incomePassed, noCash, monthEndLeft, monthEndOver, needIncome }
+    enum HeadlineSource { cash, limit }
+    class MonthHeadline {
+      final HeadlineKind kind;
+      final HeadlineSource? source;   // perDay only
+      final int perDayPaise;          // perDay only
+      final int days;                 // daysLeft for the current month, 0 for a past month
+      final int overByPaise;          // limitPassed / incomePassed / monthEndOver
+      final int? cashLeftPaise;       // the cash line, when income is logged
+      final bool limitIsAuto;         // "auto limit" vs "budget" wording
+      final InsightLevel? tone;       // risk / watch / null = neutral
+      static MonthHeadline of(MonthSummary s);
+    }
+    ```
+    Why: the M7 rule needs one tested home; views must not compute money.
+
+3.  **`lib/controllers/view_models.dart`** (change).
+    *   `MonthHeadline get headline => MonthHeadline.of(summary);`
+    *   `String get headlineText` and `String? get headlineSubline`: the exact sentences from M7,
+        formatted with `inr` (formatting lives in `core/format.dart`; the sentences live here, as
+        `monthInOneLine` already does).
+    *   `List<Insight> get detailInsights`: `insights` without `InsightIds.cashLeft` (the headline
+        says it, G2).
+    Why: ready-to-render values for the views.
+
+4.  **`lib/views/widgets/insight_card.dart`** (new). Move the full suggestion card (level tag,
+    title, body, `WhyExpander`, action button) out of `insights_view.dart` into an `InsightCard`
+    widget. Why: the detail page reuses it; DRY rule in `CLAUDE.md`.
+
+5.  **`lib/views/insight_detail_view.dart`** (new). Page "This month in detail" with a back
+    arrow: the "N things for {month}" line (`monthInOneLine` and the level counts, moved here),
+    one `InsightCard` per `detailInsights` item, `MindsetScoreCard(compact: true)`, and "See all
+    14 checks" (pops the page, then sets `InsightsView.section` to 2). Why: decision T1.
+
+6.  **`lib/views/insights_view.dart`** (change). Rewrite `_ThisMonthTab` to the screen budget:
+    *   `_Headline`: `headlineText` (large) and `headlineSubline` (small); tone colour from
+        `headline.tone?.color`, neutral otherwise; hidden text "Add this month's income to see what
+        you can spend" for `needIncome` (Q2).
+    *   `_MoneyRow`: four numbers (income, spent, invested, left) with the existing thin split bar
+        under them; replaces `_IncomeSplitCard`.
+    *   `CategoryCard(maxRows: 5)`.
+    *   `_MoreRow`: "More (N)" with N = `detailInsights.length` (hidden when 0, plus the score link
+        still reachable from Trends/Mindset), pushes `insight_detail_view.dart`.
+    *   Remove: the summary card, inline insight cards, payday chip (Q3), `_countLabel` (moves to
+        the detail page).
+    Why: G1–G5.
+
+7.  **`lib/views/insight_tabs.dart`** (change). `CategoryCard` becomes a `StatefulWidget` with an
+    optional `maxRows`; beyond it, a "Show all N" text button expands in place. Trends keeps the
+    full list (no `maxRows`). Why: G3, top five on This month.
+
+8.  **`test/month_headline_test.dart`** (new). Cases: CUJ 1 (December, limit passed by ₹2,833,
+    cash line ₹151, risk tone); CUJ 2 (₹685 from limit, neutral); tie goes to cash; no limit and no
+    income → `needIncome`; income but no limit → cash per day; limit but no income → limit per day;
+    cash exactly zero → `noCash`; past month left > 0 and left < 0; tone boundaries at exactly 5%
+    and 10%; `daysLeft` on the last day of the month is 1.
+
+9.  **`test/app_smoke_test.dart`** (change). Update "Insights has This month, Trends and Mindset
+    tabs": the headline text is present, there is no payday chip on the tab, tapping "More (N)"
+    opens "This month in detail" with N cards, back returns. Add a check that "Show all" expands the
+    category card when there are more than five categories.
+
+10. **`tool/screenshots/screens_test.dart`** (change). Re-render the existing Insights goldens and
+    the December scenario; add `light_13_december_insights_detail.png` for the new page.
+
+11. **`pubspec.yaml`** (change). Version `1.10.0+13`. Why: a visible UI change, no data change.
+
+12. **`docs/screenshots/3-insights.png`** and **`README.md`** (optional, after S1 ships). Replace
+    the Insights screenshot so the README shows the new screen.
+
+**Open after this plan:** Q1 (does Home's hero adopt the M7 headline?). If yes, add
+`lib/views/home_view.dart` (`_Hero` reads `app.headline`) and its smoke test to this list.
+
+**Done when:** `flutter analyze` is clean, all tests pass, the December golden matches CUJ 1, and
+the owner approves the screens on a phone.
