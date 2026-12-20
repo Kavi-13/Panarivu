@@ -83,7 +83,8 @@ skips ₹1–2 verification credits, OTPs, offers.
 2. OAuth consent screen: External, add scope `gmail.readonly`, add test users (≤100 while unverified).
 3. Credentials: **Android** client (package `com.kavi.budget_tracker`, release SHA-1 of the `7786bf0e…`
    cert, plus the debug SHA-1 for dev) and a **Web** client.
-4. Build with `--dart-define=GMAIL_WEB_CLIENT_ID=<web client id>`. Without it the screen shows
+4. CI: add the Web client id as the repository secret `GMAIL_WEB_CLIENT_ID` (the Android
+   workflow passes it as `--dart-define`). Local: `--dart-define=GMAIL_WEB_CLIENT_ID=<web client id>`. Without it the screen shows
    "not set up in this build" and works manually.
 5. Before a public release: Google verification of the restricted scope + yearly CASA assessment,
    privacy policy, Play Data safety form (email read on device, not shared). [cost not verified]

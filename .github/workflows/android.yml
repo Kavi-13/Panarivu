@@ -122,7 +122,17 @@ jobs:
 
       - run: flutter pub get
       - name: Build APKs
-        run: flutter build apk --release --split-per-abi --split-debug-info=build/debug-info
+        env:
+          # OAuth Web client id for Bank mail sync (Gmail). Not a password: it ends up
+          # inside the APK. Without it the app builds, and Bank mail sync says
+          # "not set up in this build".
+          GMAIL_WEB_CLIENT_ID: ${{ secrets.GMAIL_WEB_CLIENT_ID }}
+        run: |
+          if [[ -z "$GMAIL_WEB_CLIENT_ID" ]]; then
+            echo "::warning::GMAIL_WEB_CLIENT_ID secret is missing: Bank mail sync is off in this build."
+          fi
+          flutter build apk --release --split-per-abi --split-debug-info=build/debug-info \
+            --dart-define=GMAIL_WEB_CLIENT_ID="$GMAIL_WEB_CLIENT_ID"
 
       - name: Check signature, name and checksum the APKs
         env:
