@@ -210,7 +210,7 @@ class _SaveButton extends StatelessWidget {
       onPressed: c.canSave ? () => _save(context, c) : null,
       child: c.saving
           ? Row(mainAxisSize: MainAxisSize.min, children: [
-              SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.text)),
+              SmallSpinner(color: AppColors.text),
               SizedBox(width: AppSpace.md),
               Text('Adding…'),
             ])

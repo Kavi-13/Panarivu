@@ -105,13 +105,42 @@ void main() {
     });
   });
 
-  test('a mail from an unknown sender needs a UPI ref or UPI ID', () {
-    PaymentEvidence ev(String sender, {String? ref, String? vpa}) =>
-        PaymentEvidence(messageId: 'x', at: _t, amountPaise: 50000, sender: sender, upiRef: ref, vpa: vpa);
+  group('review fixes (parser)', () {
+    test('"payment of … credited to your account" is money in', () {
+      final ev = parser.parse(mail('Transaction alert', 'A payment of Rs 5,000.00 has been credited to your account XX1234. UPI Ref 123456789012'))!;
+      expect(ev.direction, Direction.inward);
+    });
+
+    test('a refund promise is not a transaction', () {
+      expect(parser.parse(mail('Refund initiated', 'Your refund of Rs 499 will be credited in 5-7 days. Transaction ID: 40912345678',
+          from: 'orders@shop.example.com')), isNull);
+    });
+
+    test('a failure word in a footer does not mark a success as failed', () {
+      final ev = parser.parse(mail('You have done a UPI txn', '$ownerSample ${'Thank you for banking with us. ' * 6}'
+          'In case of failed transactions the amount is auto-reversed within 48 hours.'))!;
+      expect(ev.status, EvidenceStatus.success);
+    });
+
+    test('payee stops before "Refno"', () {
+      final ev = parser.parse(mail('Debit alert', 'Your a/c XX1234 is debited by Rs 50.00 trf to SANTHI MILKS Refno 634512345678.'))!;
+      expect(ev.payee, 'SANTHI MILKS');
+    });
+  });
+
+  group('trust: a mail from an unknown sender needs real UPI proof', () {
     const known = {'alerts@hdfcbank.bank.in'};
-    expect(isTrustedEvidence(ev('alerts@hdfcbank.bank.in'), known), isTrue);
-    expect(isTrustedEvidence(ev('orders@shop.example'), known), isFalse);
-    expect(isTrustedEvidence(ev('alerts@newbank.bank.in', ref: '123456789012'), known), isTrue);
+    test('known sender is trusted', () {
+      expect(isTrustedEvidence(parser.parse(mail('Debit alert', 'INR 50.00 debited from A/c XX1234.'))!, known), isTrue);
+    });
+    test('unknown sender with a UPI ID or UPI/RRN/UTR ref is trusted', () {
+      expect(isTrustedEvidence(parser.parse(mail('Alert', 'Rs 50 debited to VPA tea@ybl on 19-12-26', from: 'x@newbank.bank.in'))!, known), isTrue);
+      expect(isTrustedEvidence(parser.parse(mail('Alert', 'Rs 50 debited. UPI Ref No 123456789012', from: 'x@newbank.bank.in'))!, known), isTrue);
+    });
+    test('shop mail with only a "Transaction ID" is not trusted', () {
+      final ev = parser.parse(mail('Refund processed', 'Refund of Rs 499 credited. Transaction ID: 40912345678', from: 'orders@shop.example.com'))!;
+      expect(isTrustedEvidence(ev, known), isFalse);
+    });
   });
 
   group('Reconciler', () {
@@ -211,10 +240,31 @@ void main() {
         expect(out.unknown, isEmpty);
       });
 
+      test('an entry with a different bank ref does not explain the mail', () {
+        final out = r.match(const [], [ev('b', 5000, _t, ref: '222222222222')], known: [known(1, 5000, ref: '111111111111')]);
+        expect(out.unknown.single.messageId, 'b');
+      });
+
+      test('a bulk split explains its credit on any of its days, and the day before', () {
+        final salary = KnownEntry(
+            entryId: 9, direction: Direction.inward, totalPaise: 3000000, day: DateTime(2026, 12, 1), until: DateTime(2026, 12, 31));
+        for (final d in [DateTime(2026, 11, 30, 18), DateTime(2026, 12, 5, 10)]) {
+          expect(r.match(const [], [ev('s', 3000000, d, d: Direction.inward)], known: [salary]).unknown, isEmpty, reason: '$d');
+        }
+      });
+
       test('a mail that confirmed a pending payment is not also unknown', () {
         final out = r.match([pay(1, 5000, at: _t, payee: 'Tea')], [ev('a', 5000, _t, payee: 'Tea')]);
         expect(out.unknown, isEmpty);
       });
+    });
+
+    test('pass 2 gives an ambiguous mail to the closest payment, not the first in the list', () {
+      final res = r.match(
+        [pay(1, 5000, at: _t, payee: 'Shop'), pay(2, 5000, at: _t.add(m(20)), payee: 'Shop')],
+        [ev('a', 5000, _t.add(m(21)), payee: 'SHOP')],
+      ).pending;
+      expect({for (final x in res) x.payment.entryId: x.verdict}, {1: Verdict.noEvidence, 2: Verdict.confirmPaid});
     });
 
     test('name similarity', () {

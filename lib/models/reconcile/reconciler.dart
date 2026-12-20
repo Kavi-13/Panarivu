@@ -27,8 +27,12 @@ class KnownEntry {
   final Direction direction;
   final int totalPaise;
   final DateTime day;
+
+  /// Last day it covers: a bulk split (salary spread over the month) runs to its last day.
+  final DateTime until;
   final String? upiRef;
-  const KnownEntry({required this.entryId, required this.direction, required this.totalPaise, required this.day, this.upiRef});
+  KnownEntry({required this.entryId, required this.direction, required this.totalPaise, required this.day, DateTime? until, this.upiRef})
+      : until = until ?? day;
 }
 
 enum Verdict {
@@ -102,18 +106,23 @@ class Reconciler {
       }
     }
 
-    // Pass 2: everything else gets a suggestion from the best unused mail.
+    // Pass 2: suggestions. All remaining (payment, mail) pairs are ranked together and
+    // handed out best-first, so in "₹50 at 9:00, ₹50 at 9:20, one mail at 9:21" the
+    // mail goes to the 9:20 payment, not to whichever payment comes first in the list.
+    final pairs = [
+      for (final p in pending)
+        if (!out.containsKey(p.entryId))
+          for (final ev in fits[p.entryId]!)
+            if (!used.contains(ev.messageId)) (p: p, ev: ev, score: _score(p, ev)),
+    ]..sort((a, b) => b.score.compareTo(a.score));
+    for (final x in pairs) {
+      if (out.containsKey(x.p.entryId) || used.contains(x.ev.messageId)) continue;
+      used.add(x.ev.messageId);
+      out[x.p.entryId] =
+          ReconcileResult(x.p, x.ev.status == EvidenceStatus.failed ? Verdict.looksFailed : Verdict.confirmPaid, x.ev);
+    }
     for (final p in pending) {
-      if (out.containsKey(p.entryId)) continue;
-      final left = fits[p.entryId]!.where((ev) => !used.contains(ev.messageId)).toList()
-        ..sort((a, b) => _score(p, b).compareTo(_score(p, a)));
-      final ev = left.firstOrNull;
-      if (ev == null) {
-        out[p.entryId] = ReconcileResult(p, Verdict.noEvidence);
-        continue;
-      }
-      used.add(ev.messageId);
-      out[p.entryId] = ReconcileResult(p, ev.status == EvidenceStatus.failed ? Verdict.looksFailed : Verdict.confirmPaid, ev);
+      out.putIfAbsent(p.entryId, () => ReconcileResult(p, Verdict.noEvidence));
     }
 
     // Pass 3: mails nobody claimed and no saved entry explains → unknown.
@@ -172,19 +181,25 @@ class Reconciler {
       _refMatch(p, ev) || vpaMatches(p.vpa, ev.vpa) || nameSimilar(p.payee, ev.payee);
 
   int _score(PendingPayment p, PaymentEvidence ev) {
-    var s = _identifies(p, ev) ? 1000 : 0;
-    if (ev.status == EvidenceStatus.success) s += 100; // a retry that went through beats the failed try
-    if (p.paidAt != null) s -= ev.at.difference(p.paidAt!).inMinutes.abs(); // closer is better
+    var s = _identifies(p, ev) ? 100000 : 0;
+    if (ev.status == EvidenceStatus.success) s += 10000; // a retry that went through beats the failed try
+    if (p.paidAt != null) s -= ev.at.difference(p.paidAt!).inSeconds.abs().clamp(0, 9999); // closer is better
     return s;
   }
 
-  /// A saved entry explains a mail: same ref, or same direction + amount on the same
-  /// day (or the day before, for a mail that arrived after midnight).
+  /// A saved entry explains a mail: same ref, or same direction + amount with the mail
+  /// on the entry's day (a bulk split: any of its days), or the day before for a mail
+  /// that arrived after midnight.
   static bool _explains(KnownEntry k, PaymentEvidence ev) {
-    if (k.upiRef != null && ev.upiRef != null && k.upiRef == ev.upiRef) return true;
+    // Both carry a bank ref: they are the same transaction only if the refs agree.
+    if (k.upiRef != null && ev.upiRef != null) return k.upiRef == ev.upiRef;
     if (k.direction != ev.direction || k.totalPaise != ev.amountPaise) return false;
     final d = DateTime(ev.at.year, ev.at.month, ev.at.day);
-    return _sameDay(k.day, d) || _sameDay(k.day, d.subtract(const Duration(days: 1)));
+    // One entry: mail on its day or the next (a late mail after midnight).
+    // A bulk split: mail from the day before it starts to the day after it ends.
+    final from = k.until == k.day ? k.day : DateTime(k.day.year, k.day.month, k.day.day - 1);
+    final to = DateTime(k.until.year, k.until.month, k.until.day + 1);
+    return !d.isBefore(from) && !d.isAfter(to);
   }
 
   static bool _sameDay(DateTime a, DateTime b) => a.year == b.year && a.month == b.month && a.day == b.day;

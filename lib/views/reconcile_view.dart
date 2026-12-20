@@ -88,7 +88,7 @@ class _GmailCard extends StatelessWidget {
           Icon(Icons.mail_outline, color: AppColors.primary),
           const SizedBox(width: AppSpace.sm),
           Expanded(child: Text(c.connected ? c.account! : 'Check payments with Gmail', style: AppText.cardTitle)),
-          if (c.busy) const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+          if (c.busy) const SmallSpinner(),
         ]),
         const SizedBox(height: AppSpace.xs),
         Text(
@@ -113,9 +113,8 @@ class _GmailCard extends StatelessWidget {
   }
 }
 
-Future<void> _act(BuildContext context, ReconcileController c, Future<void> Function() f, String done) async {
-  await f();
-  if (context.mounted && c.error == null) toast(context, done);
+Future<void> _act(BuildContext context, Future<bool> Function() f, String done) async {
+  if (await f() && context.mounted) toast(context, done);
 }
 
 class _ConfirmCard extends StatelessWidget {
@@ -137,8 +136,8 @@ class _ConfirmCard extends StatelessWidget {
         const SizedBox(height: AppSpace.sm),
         PaidFailedButtons(
           failedLikely: r.verdict == Verdict.looksFailed,
-          onPaid: c.busy ? null : () => _act(context, c, () => c.confirmPaid(r), 'Confirmed as paid'),
-          onFailed: c.busy ? null : () => _act(context, c, () => c.markFailed(r), 'Removed. Nothing was saved.'),
+          onPaid: c.busy ? null : () => _act(context, () => c.confirmPaid(r), 'Confirmed as paid'),
+          onFailed: c.busy ? null : () => _act(context, () => c.markFailed(r), 'Removed. Nothing was saved.'),
         ),
       ]),
     );
@@ -236,7 +235,7 @@ class _UnknownCardState extends State<_UnknownCard> {
         Row(children: [
           Expanded(
             child: OutlinedButton(
-              onPressed: c.busy ? null : () => _act(context, c, () => c.ignore(ev), 'Ignored'),
+              onPressed: c.busy ? null : () => _act(context, () => c.ignore(ev), 'Ignored'),
               child: const Text('Ignore'),
             ),
           ),
@@ -244,7 +243,7 @@ class _UnknownCardState extends State<_UnknownCard> {
           Expanded(
             flex: 2,
             child: FilledButton(
-              onPressed: c.busy || tag == null ? null : () => _act(context, c, () => c.tag(ev, tag), 'Saved'),
+              onPressed: c.busy || tag == null ? null : () => _act(context, () => c.tag(ev, tag), 'Saved'),
               child: const Text('Save'),
             ),
           ),

@@ -56,9 +56,13 @@ class GmailSource implements PaymentEmailSource {
         'before:${to.millisecondsSinceEpoch ~/ 1000 + 1} -category:promotions -category:social';
   }
 
-  GmailSource({http.Client? client}) : _http = client ?? http.Client();
+  /// [authHeaders] replaces Google sign-in in tests.
+  GmailSource({http.Client? client, Future<Map<String, String>> Function()? authHeaders})
+      : _http = client ?? http.Client(),
+        _testHeaders = authHeaders;
 
   final http.Client _http;
+  final Future<Map<String, String>> Function()? _testHeaders;
   final _signIn = GoogleSignIn.instance;
   GoogleSignInAccount? _user;
   bool _initialised = false;
@@ -99,6 +103,8 @@ class GmailSource implements PaymentEmailSource {
   }
 
   Future<Map<String, String>> _headers() async {
+    final t = _testHeaders;
+    if (t != null) return t();
     final u = _user;
     if (u == null) throw const GmailNotConnected();
     // Reuses the grant silently; prompts only if Google asks for it again.
@@ -128,7 +134,7 @@ class GmailSource implements PaymentEmailSource {
         'maxResults': '${(max - ids.length).clamp(1, 100)}',
         'pageToken': ?page,
       });
-      ids.addAll([for (final m in (res['messages'] as List? ?? const [])) (m as Map)['id'] as String]);
+      ids.addAll([for (final m in (res['messages'] as List? ?? const [])) (m as Map)['id'] as String].take(max - ids.length));
       page = res['nextPageToken'] as String?;
     } while (page != null && ids.length < max);
     return ids;

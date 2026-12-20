@@ -14,6 +14,8 @@ import 'package:budget_tracker/models/split.dart';
 import 'package:budget_tracker/models/upi.dart';
 import 'package:budget_tracker/views/reconcile_view.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -269,6 +271,65 @@ void main() {
       await connected(mail);
       expect(mail.windows.single.$1, now.subtract(const Duration(minutes: 10)));
     });
+  });
+
+  group('review fixes (controller)', () {
+    test('"It failed" on a success mail keeps the mail free: it shows on Unknown next time', () async {
+      await pending('milk@okaxis', 'Santhi Milks', 50, _paidAt);
+      final c = await connected(FakeMail([
+        RawEmail(id: 'a', from: _hdfc, subject: 'Debit alert', body: 'INR 50.00 debited from A/c XX1234. UPI Ref 123456789012', receivedAt: _paidAt),
+      ]));
+      expect(c.toConfirm.single.verdict, Verdict.confirmPaid);
+      expect(await c.markFailed(c.toConfirm.single), isTrue);
+      expect(await repo.usedMailIds(['a']), isEmpty);
+      now = now.add(const Duration(minutes: 5));
+      await c.scan();
+      expect(c.unknown.single.messageId, 'a');
+    });
+
+    test('a monthly bulk salary explains its credit mail', () async {
+      final days = [for (var d = 1; d <= 31; d++) DateTime(2026, 12, d)];
+      await app.saveEntries([
+        for (final d in days)
+          Entry(kind: EntryKind.income, amountPaise: d.day == 31 ? 3000000 - 30 * 96774 : 96774, day: dayKey(d), category: 'Salary', batchId: 77),
+      ], const []);
+      final c = await connected(FakeMail([credit('sal', '30,000.00', 'ACME PVT LTD', 'acme@icici', DateTime(2026, 12, 15, 9))]));
+      expect(c.unknown, isEmpty);
+    });
+
+    test('an action tapped while a check runs says so and returns false', () async {
+      final c = await connected(FakeMail());
+      c.busy = true;
+      expect(await c.ignore(PaymentEvidence(messageId: 'x', at: now, amountPaise: 100, sender: 's')), isFalse);
+      expect(c.error, contains('Still checking'));
+    });
+
+    test('search windows: one per pending payment plus the last 7 days, merged, clipped', () {
+      final p1 = PendingPayment(entryId: 1, totalPaise: 1, day: DateTime(2026, 11, 25), paidAt: DateTime(2026, 11, 25, 9));
+      final p2 = PendingPayment(entryId: 2, totalPaise: 1, day: DateTime(2026, 11, 25), paidAt: DateTime(2026, 11, 25, 9, 20));
+      final p3 = PendingPayment(entryId: 3, totalPaise: 1, day: DateTime(2026, 12, 15)); // day only, inside the 7 days
+      final w = ReconcileController.searchWindows([p1, p2, p3], now, DateTime(2026, 11, 19));
+      expect(w, [
+        (DateTime(2026, 11, 25, 8, 58), DateTime(2026, 11, 25, 9, 50)),
+        (now.subtract(const Duration(days: 7)), now),
+      ]);
+    });
+  });
+
+  test('GmailSource.listIds pages through results and stops at the cap', () async {
+    final calls = <Uri>[];
+    final client = MockClient((req) async {
+      calls.add(req.url);
+      final page = req.url.queryParameters['pageToken'];
+      final ids = [for (var i = 0; i < 100; i++) {'id': '${page ?? 'p0'}-$i'}];
+      return http.Response(jsonEncode({'messages': ids, 'nextPageToken': page == null ? 'p1' : page == 'p1' ? 'p2' : 'p3'}), 200);
+    });
+    final g = GmailSource(client: client, authHeaders: () async => {'Authorization': 'Bearer t'});
+    final ids = await g.listIds(DateTime(2026, 12, 1), DateTime(2026, 12, 2), ['alerts@hdfcbank.bank.in'], max: 250);
+    expect(ids, hasLength(250));
+    expect(calls, hasLength(3));
+    expect(calls.last.queryParameters['maxResults'], '50');
+    expect(calls.first.queryParameters['q'], contains('from:alerts@hdfcbank.bank.in'));
   });
 
   test('a re-check downloads only mails not seen this session', () async {

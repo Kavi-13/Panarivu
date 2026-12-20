@@ -15,6 +15,10 @@ class PaymentEvidence {
   final String? upiRef; // bank's UPI reference, digits kept as text (leading zeros matter)
   final String sender; // sender address, lower case: "alerts@hdfcbank.bank.in"
 
+  /// The mail names a UPI ID or a UPI/RRN/UTR-labelled reference: proof it is a bank's
+  /// UPI alert, not a shop's order or refund mail.
+  final bool upiProof;
+
   const PaymentEvidence({
     required this.messageId,
     required this.at,
@@ -25,9 +29,13 @@ class PaymentEvidence {
     this.payee,
     this.vpa,
     this.upiRef,
+    this.upiProof = false,
   });
 
   bool get isDebit => direction == Direction.out;
+
+  /// "alerts@hdfcbank.bank.in" → "hdfcbank".
+  String get senderLabel => sender.split('@').last.split('.').first;
 }
 
 /// A message as fetched: enough to parse, nothing kept after.
@@ -59,10 +67,9 @@ class AlertSenders {
 }
 
 /// A mail from a sender we don't know yet (found by wording, not by address) counts
-/// only if it carries a UPI reference or UPI ID, so shop receipts and order mails that
-/// say "paid ₹500" stay out. [known] holds lower-case addresses.
-bool isTrustedEvidence(PaymentEvidence ev, Set<String> known) =>
-    known.contains(ev.sender) || ev.upiRef != null || ev.vpa != null;
+/// only if it carries a UPI ID or a UPI/RRN/UTR-labelled reference, so shop receipts,
+/// order and refund mails ("Transaction ID: …") stay out. [known] holds lower-case addresses.
+bool isTrustedEvidence(PaymentEvidence ev, Set<String> known) => known.contains(ev.sender) || ev.upiProof;
 
 /// Reads UPI alerts from Indian banks. Deliberately strict: a mail becomes evidence
 /// only when it names a rupee amount AND says money was debited, credited, or that a
@@ -73,12 +80,24 @@ class PaymentEmailParser {
   // ₹ 1,234.50 · Rs.50 · Rs 50.00 · INR 1,00,000
   static final _amount = RegExp(r'(?:₹|\bRs\.?|\bINR)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)', caseSensitive: false);
   static final _debit = RegExp(
-      r'\b(debited|deducted|spent|withdrawn|paid|sent|payment of|transferred to|money sent|payment successful)\b',
+      r'\b(debited|deducted|spent|withdrawn|paid|payment of|transferred to|money sent|payment successful)\b',
       caseSensitive: false);
   static final _credit = RegExp(r'\b(credited|received|deposited)\b', caseSensitive: false);
   static final _failed = RegExp(
       r'\b(failed|declined|unsuccessful|could not be processed|not successful|has been reversed)\b',
       caseSensitive: false);
+  // Your own account named next to the verb: these decide the direction before the
+  // generic words ("A payment of Rs 5,000 has been credited to your account" is money in).
+  static final _creditToYou = RegExp(
+      r'credited\s+(?:to|in|into)\s+your\b|\byour\s+(?:a/c|ac|account)\b[^.]{0,60}?\bcredited\b|\bcredited\s+with\b',
+      caseSensitive: false);
+  static final _debitFromYou = RegExp(
+      r'debited\s+from\s+your\b|\byour\s+(?:a/c|ac|account)\b[^.]{0,60}?\bdebited\b|\b(?:is|has been)\s+debited\b',
+      caseSensitive: false);
+  // A promise, not a transaction: "your refund will be credited in 5-7 days".
+  static final _future = RegExp(r'\bwill be\s+(?:credited|debited|refunded|reversed|processed)\b', caseSensitive: false);
+  // Proof of a bank UPI alert (see [PaymentEvidence.upiProof]).
+  static final _upiLabelledRef = RegExp(r'\b(?:upi|rrn|utr)\b[^0-9]{0,40}[0-9]{6,22}\b', caseSensitive: false);
   static final _noise = RegExp(
       r'\b(otp|one time password|statement|e-statement|offer|emi available|pre-approved|kyc|password)\b',
       caseSensitive: false);
@@ -98,9 +117,9 @@ class PaymentEmailParser {
   static final _payeeSender = RegExp(r'\b(?:sender|remitter|from)\s*:\s*([^(\n]{2,80}?)\s*\(\s*VPA', caseSensitive: false);
   // HDFC legacy: "to VPA x@y Aflatoon Khan on 05-05-26"
   static final _payeeAfterVpa =
-      RegExp(r'@[a-z][a-z0-9]{1,64}\s+([A-Za-z][A-Za-z0-9 &.\x27-]{1,60}?)\s+(?:on|dated)\b', caseSensitive: false);
+      RegExp(r'@[a-z][a-z0-9]{1,64}\s+([A-Za-z][A-Za-z0-9 &.\x27-]{1,60}?)\s+(?:on|dated|ref\w*)\b', caseSensitive: false);
   // UPI-app style: "Paid ₹50 to SANTHI MILKS via UPI"
-  static final _payeeTo = RegExp(r'\b(?:to|towards)\s+([A-Za-z][A-Za-z0-9 &.\x27-]{1,60}?)\s*(?:\(|on\b|via\b|using\b|from\b|ref\b|upi\b|\.|,|$)',
+  static final _payeeTo = RegExp(r'\b(?:to|towards)\s+([A-Za-z][A-Za-z0-9 &.\x27-]{1,60}?)\s*(?:\(|on\b|via\b|using\b|from\b|ref\w*\b|upi\b|\.|,|$)',
       caseSensitive: false);
 
   PaymentEvidence? parse(RawEmail m) {
@@ -110,13 +129,24 @@ class PaymentEmailParser {
     // An OTP or statement mail mentions amounts but is not a transaction.
     if (_noise.hasMatch(m.subject) && !_ref.hasMatch(text)) return null;
 
-    final failed = _failed.hasMatch(text);
+    // Failure words count in the subject or near the amount, not in a footer like
+    // "in case of failed transactions the amount is auto-reversed".
+    final at = _amount.firstMatch(text)!.start;
+    final near = text.substring((at - 120).clamp(0, text.length), (at + 160).clamp(0, text.length));
+    final failed = _failed.hasMatch(m.subject) || _failed.hasMatch(near);
+    if (!failed && _future.hasMatch(text)) return null;
     final debit = _debit.firstMatch(text);
     final credit = _credit.firstMatch(text);
     if (!failed && debit == null && credit == null) return null;
-    // "debited from your account ... credited to beneficiary": whichever comes first
-    // describes your account.
-    final out = failed || credit == null || (debit != null && debit.start < credit.start);
+    final bool out;
+    if (failed) {
+      out = true; // a failed payment is a debit that didn't happen
+    } else if (_creditToYou.hasMatch(text) != _debitFromYou.hasMatch(text)) {
+      out = _debitFromYou.hasMatch(text);
+    } else {
+      // "debited from your account ... credited to beneficiary": whichever comes first.
+      out = credit == null || (debit != null && debit.start < credit.start);
+    }
     // ₹1–2 credits are account-verification pings (Google Play, payment gateways).
     if (!out && amount <= 200) return null;
 
@@ -131,6 +161,7 @@ class PaymentEmailParser {
       upiRef: _ref.firstMatch(text)?.group(1),
       vpa: vpa,
       payee: _payee(text, vpa != null),
+      upiProof: vpa != null || _upiLabelledRef.hasMatch(text),
     );
   }
 

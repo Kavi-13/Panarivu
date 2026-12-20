@@ -526,5 +526,5 @@ extension PaymentEvidenceView on PaymentEvidence {
   String get title => '${isDebit ? 'Paid' : 'Received'} ${inr(amountPaise)}${party == null ? '' : ' · $party'}';
   String? get party => payee ?? vpa;
   String get line =>
-      '${sender.split('@').last} · ${dayShort.format(at)}, ${timeShort.format(at)}${upiRef == null ? '' : ' · ref $upiRef'}';
+      '$senderLabel · ${dayShort.format(at)}, ${timeShort.format(at)}${upiRef == null ? '' : ' · ref $upiRef'}';
 }

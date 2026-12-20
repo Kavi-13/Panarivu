@@ -337,6 +337,15 @@ ButtonStyle get segmentedStyle => SegmentedButton.styleFrom(
   side: BorderSide(color: AppColors.outline),
 );
 
+/// Inline busy indicator for a row or button (18 px).
+class SmallSpinner extends StatelessWidget {
+  final Color? color;
+  const SmallSpinner({super.key, this.color});
+  @override
+  Widget build(BuildContext context) =>
+      SizedBox.square(dimension: AppSpace.lg + 2, child: CircularProgressIndicator(strokeWidth: 2, color: color));
+}
+
 /// The app's tab strip (Insights, Reconcile). [controller] null → DefaultTabController.
 class AppTabBar extends StatelessWidget {
   final List<Widget> tabs;
