@@ -52,6 +52,8 @@ secrets), README with marketing, team brief (`docs/marketing/team-brief/`), prod
 ## Open with the owner
 
 * Merge the PR for this branch; add CI signing secrets.
-* Payment confirmation: **decided, no email.** Next slice candidate: notification listener +
-  Reconcile screen (`docs/design/reconcile-notes.md`).
+* Payment confirmation: **2026-12-20 owner reversed to Gmail OAuth.** Reconcile screen + Gmail
+  source built (uncommitted until owner asks / not released). Needs Google Cloud setup and real
+  mail samples: see `docs/design/reconcile-notes.md`. Notification listener can feed the same
+  `Reconciler` later.
 * SMS research: `docs/research_sms_and_statement_import.md`.

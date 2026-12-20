@@ -61,6 +61,7 @@ String oneDecimal(double v) => _trim(v);
 final monthTitle = DateFormat('MMMM y');
 final dayTitle = DateFormat('EEE, d MMM');
 final dayShort = DateFormat('d MMM');
+final timeShort = DateFormat('h:mm a');
 final monthShort = DateFormat('MMM');
 
 /// Dates are stored as days since epoch (local calendar date, no time).

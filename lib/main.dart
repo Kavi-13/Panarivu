@@ -7,11 +7,13 @@ import 'controllers/backup_controller.dart';
 import 'controllers/contacts_controller.dart';
 import 'controllers/lock_controller.dart';
 import 'controllers/nav_controller.dart';
+import 'controllers/reconcile_controller.dart';
 import 'controllers/reminder_controller.dart';
 import 'controllers/spend_alert_controller.dart';
 import 'data/backup_files.dart';
 import 'data/biometric_auth.dart';
 import 'data/contacts_source.dart';
+import 'data/gmail_source.dart';
 import 'data/local_notification_scheduler.dart';
 import 'data/qr_images.dart';
 import 'data/upi_launcher.dart';
@@ -30,6 +32,7 @@ Future<void> main() async {
   final lock = LockController(DeviceSecureStore(), DeviceBiometricAuth());
   await lock.init().catchError((Object e) => debugPrint('App lock init failed: $e'));
   final backup = BackupController(app, DeviceBackupFiles());
+  final reconcile = ReconcileController(app, GmailSource());
   final loading = app.load();
   runApp(MultiProvider(
     providers: [
@@ -39,6 +42,7 @@ Future<void> main() async {
       ChangeNotifierProvider.value(value: alerts),
       ChangeNotifierProvider.value(value: lock),
       ChangeNotifierProvider.value(value: backup),
+      ChangeNotifierProvider.value(value: reconcile),
       ChangeNotifierProvider(create: (_) => ContactsController(DeviceContactsSource())),
     ],
     child: const BudgetApp(),
@@ -49,6 +53,7 @@ Future<void> main() async {
   // Cache holds only short-lived copies (payment QR images, outgoing backups); clear leftovers.
   CacheDirs.sweep().catchError((Object _) {});
   DeviceUpiLauncher().sweepGallery();
+  loading.then((_) => reconcile.init()).catchError((Object e) => debugPrint('Reconcile init failed: $e'));
   loading.then((_) => backup.init()).catchError((Object e) => debugPrint('Backup init failed: $e'));
   loading
       .then((_) => WidgetsBinding.instance.endOfFrame)

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../controllers/app_controller.dart';
+import '../controllers/reconcile_controller.dart';
 import '../controllers/backup_controller.dart';
 import '../controllers/nav_controller.dart';
 import '../controllers/view_models.dart';
@@ -13,6 +14,7 @@ import 'settings_view.dart';
 import 'expense_sheet.dart';
 import 'pay_view.dart';
 import 'quick_entry_view.dart';
+import 'reconcile_view.dart';
 import 'widgets/common.dart';
 import 'widgets/copy_limits_button.dart';
 import 'widgets/day_calendar.dart';
@@ -371,6 +373,8 @@ class _PendingPayments extends StatelessWidget {
           Icon(Icons.schedule, color: AppColors.warn),
           const SizedBox(width: AppSpace.sm),
           Expanded(child: Text('${pending.length} ${pending.length == 1 ? 'payment needs' : 'payments need'} confirming', style: AppText.cardTitle)),
+          if (context.watch<ReconcileController?>() != null)
+            TextButton(onPressed: () => openReconcile(context), child: const Text('Reconcile')),
         ]),
         for (final e in pending.take(3))
           ListTile(

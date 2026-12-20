@@ -4,6 +4,8 @@
     <!-- Daily reminder (flutter_local_notifications): show notifications, reschedule after reboot. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <!-- Only for Reconcile → Gmail (read-only payment mails). Nothing else goes online. -->
+    <uses-permission android:name="android.permission.INTERNET"/>
     <application
         android:label="Panarivu"
         android:name="${applicationName}"
