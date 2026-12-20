@@ -20,3 +20,27 @@ class MailRetention {
   /// Start of the oldest kept month for [now]: 20 Dec 2026 → 1 Sep 2026.
   static DateTime floorFor(DateTime now) => DateTime(now.year, now.month - keepMonths);
 }
+
+/// User-configured lists for bank mail sync (Settings → Bank mail sync).
+enum MailList {
+  /// Alert sender addresses to read, e.g. alerts@hdfcbank.bank.in.
+  senders,
+
+  /// The user's own names and UPI IDs: mails to/from these are self transfers, skipped.
+  self,
+}
+
+/// Settings keys for bank mail sync (the int `settings` table; dates as ms since epoch).
+class MailSettings {
+  static const enabled = 'reconcile.enabled';
+  static const syncFrom = 'reconcile.syncFrom';
+  static const lastSync = 'reconcile.lastSync';
+
+  /// Earliest date the Unknown search has fully covered (so later syncs only look at
+  /// new mail, unless the user moves "Sync from" earlier).
+  static const coveredFrom = 'reconcile.coveredFrom';
+
+  /// Belong to this phone's sync, not to the user's data: never exported in a backup,
+  /// ignored on restore (where the floor is set to now instead).
+  static const deviceState = {MailRetention.floorKey, lastSync, coveredFrom};
+}

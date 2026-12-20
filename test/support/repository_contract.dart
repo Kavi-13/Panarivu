@@ -624,12 +624,13 @@ void repositoryContract(Future<BudgetRepository> Function() open) {
       expect(await repo.getInt(MailRetention.floorKey), greaterThanOrEqualTo(before));
     });
 
-    test('senders are stored lower case, added and removed', () async {
-      await repo.setMailSender(' Alerts@MyBank.bank.in ', true);
-      await repo.setMailSender('alerts@mybank.bank.in', true);
-      expect(await repo.mailSenders(), ['alerts@mybank.bank.in']);
-      await repo.setMailSender('ALERTS@mybank.bank.in', false);
-      expect(await repo.mailSenders(), isEmpty);
+    test('mail lists: replaced whole, trimmed, lower case, no duplicates, separate per list', () async {
+      await repo.setMailList(MailList.senders, [' Alerts@HDFCbank.bank.in ', 'alerts@hdfcbank.bank.in', '', 'x@axis.bank.in']);
+      await repo.setMailList(MailList.self, ['Kaviraj P.R']);
+      expect(await repo.mailList(MailList.senders), ['alerts@hdfcbank.bank.in', 'x@axis.bank.in']);
+      expect(await repo.mailList(MailList.self), ['kaviraj p.r']);
+      await repo.setMailList(MailList.senders, ['alerts@hdfcbank.bank.in']);
+      expect(await repo.mailList(MailList.senders), ['alerts@hdfcbank.bank.in']);
     });
   });
 }

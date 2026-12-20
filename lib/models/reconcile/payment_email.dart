@@ -15,10 +15,6 @@ class PaymentEvidence {
   final String? upiRef; // bank's UPI reference, digits kept as text (leading zeros matter)
   final String sender; // sender address, lower case: "alerts@hdfcbank.bank.in"
 
-  /// The mail names a UPI ID or a UPI/RRN/UTR-labelled reference: proof it is a bank's
-  /// UPI alert, not a shop's order or refund mail.
-  final bool upiProof;
-
   const PaymentEvidence({
     required this.messageId,
     required this.at,
@@ -29,7 +25,6 @@ class PaymentEvidence {
     this.payee,
     this.vpa,
     this.upiRef,
-    this.upiProof = false,
   });
 
   bool get isDebit => direction == Direction.out;
@@ -54,22 +49,53 @@ class RawEmail {
   }
 }
 
-/// Alert senders known to send UPI debit/credit mails. Verified from public sources
-/// (docs/design/reconcile-notes.md); every other bank is learned from the user's own
-/// mail when they tag one. Both the old and the RBI `.bank.in` addresses are kept.
-class AlertSenders {
-  static const builtIn = <String>[
-    'alerts@hdfcbank.bank.in',
-    'alerts@hdfcbank.net',
-    'alerts@axis.bank.in',
-    'alerts@axisbank.com',
-  ];
-}
+/// Bank mail sync settings helpers (pure).
+class MailSync {
+  /// Senders filled in the first time sync is turned on. HDFC is the only bank whose
+  /// alert format is verified with real mails (docs/design/reconcile-notes.md).
+  static const defaultSenders = ['alerts@hdfcbank.bank.in'];
 
-/// A mail from a sender we don't know yet (found by wording, not by address) counts
-/// only if it carries a UPI ID or a UPI/RRN/UTR-labelled reference, so shop receipts,
-/// order and refund mails ("Transaction ID: …") stay out. [known] holds lower-case addresses.
-bool isTrustedEvidence(PaymentEvidence ev, Set<String> known) => known.contains(ev.sender) || ev.upiProof;
+  /// Unknown mails younger than this stay "New" (not saved), so a payment the user is
+  /// about to log by hand isn't counted twice.
+  static const grace = Duration(hours: 1);
+
+  static final _email = RegExp(r'^[a-z0-9._%+\-]+@[a-z0-9\-]+(\.[a-z0-9\-]+)+$');
+
+  /// "a@x.in, B@Y.IN ,,bad" → valid (lower case, unique, in order) and invalid parts.
+  static ({List<String> valid, List<String> invalid}) parseSenders(String csv) {
+    final valid = <String>[], invalid = <String>[];
+    for (final part in csv.split(',').map((p) => p.trim().toLowerCase()).where((p) => p.isNotEmpty)) {
+      if (!_email.hasMatch(part)) {
+        invalid.add(part);
+      } else if (!valid.contains(part)) {
+        valid.add(part);
+      }
+    }
+    return (valid: valid, invalid: invalid);
+  }
+
+  /// "Kaviraj P.R, kavi7344@ptyes" → trimmed, lower case, unique names / UPI IDs.
+  static List<String> parseSelf(String csv) =>
+      {for (final p in csv.split(',')) p.trim().toLowerCase()}.where((p) => p.length >= 3).toList();
+
+  /// A mail to or from one of the user's own names / UPI IDs is a self transfer.
+  /// A UPI ID entry matches the mail's (possibly masked) ID; a name matches when every
+  /// word of it (3+ letters) is a word of the mail's payee ("kaviraj" ~ "KAVIRAJ P.R").
+  static bool isSelfTransfer(PaymentEvidence ev, List<String> self) {
+    for (final t in self) {
+      if (t.contains('@')) {
+        if (vpaMatches(t, ev.vpa)) return true;
+        continue;
+      }
+      final payee = ev.payee;
+      if (payee == null) continue;
+      List<String> words(String s) => s.toLowerCase().split(RegExp(r'[^a-z0-9]+')).where((w) => w.length >= 3).toList();
+      final want = words(t), have = words(payee).toSet();
+      if (want.isNotEmpty && want.every(have.contains)) return true;
+    }
+    return false;
+  }
+}
 
 /// Reads UPI alerts from Indian banks. Deliberately strict: a mail becomes evidence
 /// only when it names a rupee amount AND says money was debited, credited, or that a
@@ -96,8 +122,6 @@ class PaymentEmailParser {
       caseSensitive: false);
   // A promise, not a transaction: "your refund will be credited in 5-7 days".
   static final _future = RegExp(r'\bwill be\s+(?:credited|debited|refunded|reversed|processed)\b', caseSensitive: false);
-  // Proof of a bank UPI alert (see [PaymentEvidence.upiProof]).
-  static final _upiLabelledRef = RegExp(r'\b(?:upi|rrn|utr)\b[^0-9]{0,40}[0-9]{6,22}\b', caseSensitive: false);
   static final _noise = RegExp(
       r'\b(otp|one time password|statement|e-statement|offer|emi available|pre-approved|kyc|password)\b',
       caseSensitive: false);
@@ -161,7 +185,6 @@ class PaymentEmailParser {
       upiRef: _ref.firstMatch(text)?.group(1),
       vpa: vpa,
       payee: _payee(text, vpa != null),
-      upiProof: vpa != null || _upiLabelledRef.hasMatch(text),
     );
   }
 

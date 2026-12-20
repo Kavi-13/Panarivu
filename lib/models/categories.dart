@@ -72,6 +72,10 @@ class BudgetCategory {
 class Categories {
   Categories._();
 
+  /// Expense category and income source for bank mails nobody has tagged yet
+  /// (Reconcile). Created on first use as a normal master record (Want).
+  static const unknown = 'Unknown';
+
   /// One-tap suggestions shown when the user has few categories. Not created automatically.
   static const suggestions = <(String, Need)>[
     ('Family', Need.need),

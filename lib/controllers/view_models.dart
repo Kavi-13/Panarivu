@@ -1,6 +1,7 @@
 import '../core/format.dart';
 import '../models/bulk_split.dart';
 import '../models/categories.dart';
+import '../models/entry.dart';
 import '../models/insights.dart';
 import '../models/month_headline.dart';
 import '../models/ledger.dart';
@@ -9,6 +10,7 @@ import '../models/reconcile/payment_email.dart';
 import '../models/reconcile/reconciler.dart';
 import 'app_controller.dart';
 import 'bulk_entry_controller.dart';
+import 'reconcile_controller.dart';
 
 /// Ready-to-render values derived from [AppController], shared by every screen.
 /// The one place for budget/goal ratios, budget status rules and chart slices,
@@ -527,4 +529,24 @@ extension PaymentEvidenceView on PaymentEvidence {
   String? get party => payee ?? vpa;
   String get line =>
       '$senderLabel · ${dayShort.format(at)}, ${timeShort.format(at)}${upiRef == null ? '' : ' · ref $upiRef'}';
+}
+
+extension UnknownEntryView on Entry {
+  String get unknownTitle => '${kind == EntryKind.expense ? 'Paid' : 'Received'} ${inr(amountPaise)}${payee == null ? '' : ' · $payee'}';
+  String get unknownLine => '${dayShort.format(fromDayKey(day))} · $note${bankRef == null ? '' : ' · ref $bankRef'}';
+}
+
+extension ReconcileStatusView on ReconcileController {
+  /// "Last synced 20 Dec, 10:42 AM · 1 confirmed · 2 saved as Unknown · 1 self transfer skipped".
+  String get syncStatus {
+    final last = lastSync;
+    if (last == null) return 'Not synced yet';
+    final r = lastResult;
+    return [
+      'Last synced ${dayShort.format(last)}, ${timeShort.format(last)}',
+      if (r != null && r.confirmed > 0) '${r.confirmed} confirmed',
+      if (r != null && r.saved > 0) '${r.saved} saved as Unknown',
+      if (r != null && r.selfSkipped > 0) '${_n(r.selfSkipped, 'self transfer')} skipped',
+    ].join(' · ');
+  }
 }

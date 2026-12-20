@@ -4,11 +4,11 @@ import 'package:provider/provider.dart';
 import '../controllers/link_options.dart';
 import '../controllers/reconcile_controller.dart';
 import '../controllers/view_models.dart';
-import '../core/format.dart';
 import '../core/theme.dart';
 import '../models/categories.dart';
-import '../models/reconcile/payment_email.dart';
+import '../models/entry.dart';
 import '../models/reconcile/reconciler.dart';
+import 'bank_mail_settings_view.dart';
 import 'widgets/common.dart';
 import 'widgets/link_field.dart';
 import 'widgets/paid_failed_buttons.dart';
@@ -29,15 +29,17 @@ class ReconcileView extends StatelessWidget {
     return DefaultTabController(
       length: 2,
       child: Scaffold(
-        appBar: AppBar(title: const Text('Reconcile payments')),
+        appBar: AppBar(title: const Text('Reconcile payments'), actions: [
+          IconButton(tooltip: 'Bank mail sync settings', icon: const Icon(Icons.tune), onPressed: () => openBankMailSettings(context)),
+        ]),
         body: Column(children: [
-          AppTabBar(tabs: [Tab(text: 'To confirm (${confirm.length})'), Tab(text: 'Unknown (${c.unknown.length})')]),
+          AppTabBar(tabs: [Tab(text: 'To confirm (${confirm.length})'), Tab(text: 'Unknown (${c.unknownCount})')]),
           Expanded(
             child: TabBarView(children: [
               ScreenList(
-                onRefresh: c.connected ? c.scan : null,
+                onRefresh: c.canSync ? c.scan : null,
                 children: [
-                  _GmailCard(c: c),
+                  _SyncCard(c: c),
                   if (c.error != null) Text(c.error!, style: AppText.small.copyWith(color: AppColors.expense)),
                   if (c.autoConfirmed.isNotEmpty)
                     AppCard(
@@ -52,17 +54,41 @@ class ReconcileView extends StatelessWidget {
                 ],
               ),
               ScreenList(
-                onRefresh: c.connected ? c.scan : null,
+                onRefresh: c.canSync ? c.scan : null,
                 children: [
                   Text(
-                    c.connected
-                        ? 'Bank mails from the last 7 days with no entry in Panarivu. Tag each one, or ignore it.'
-                        : 'Connect Gmail on the first tab to find payments you didn’t log.',
+                    'Bank mails with no entry in Panarivu. Mails older than an hour are saved as Unknown, so your totals '
+                    'stay right; tag each one, or delete it. Self transfers are skipped.',
                     style: AppText.small,
                   ),
                   if (c.error != null) Text(c.error!, style: AppText.small.copyWith(color: AppColors.expense)),
-                  if (c.connected && c.unknown.isEmpty && !c.busy) const EmptyNote('Every bank mail has an entry.'),
-                  for (final ev in c.unknown) _UnknownCard(key: ValueKey(ev.messageId), ev: ev, c: c),
+                  if (c.unknownCount == 0 && !c.busy) const EmptyNote('Nothing to tag.'),
+                  if (c.newMails.isNotEmpty) CardTitle('New · last hour'),
+                  for (final ev in c.newMails)
+                    _TagCard(
+                      key: ValueKey('mail-${ev.messageId}'),
+                      isDebit: ev.isDebit,
+                      title: ev.title,
+                      line: ev.line,
+                      c: c,
+                      onSave: (t) => c.tagNew(ev, t),
+                      dismissLabel: 'Ignore',
+                      dismissDone: 'Ignored',
+                      onDismiss: () => c.ignoreNew(ev),
+                    ),
+                  if (c.unknownEntries.isNotEmpty) CardTitle('Unknown'),
+                  for (final e in c.unknownEntries)
+                    _TagCard(
+                      key: ValueKey('entry-${e.id}'),
+                      isDebit: e.kind == EntryKind.expense,
+                      title: e.unknownTitle,
+                      line: e.unknownLine,
+                      c: c,
+                      onSave: (t) => c.retag(e, t),
+                      dismissLabel: 'Delete',
+                      dismissDone: 'Deleted',
+                      onDismiss: () => c.deleteUnknown(e),
+                    ),
                 ],
               ),
             ]),
@@ -73,41 +99,33 @@ class ReconcileView extends StatelessWidget {
   }
 }
 
-class _GmailCard extends StatelessWidget {
-  const _GmailCard({required this.c});
+class _SyncCard extends StatelessWidget {
+  const _SyncCard({required this.c});
   final ReconcileController c;
 
   @override
   Widget build(BuildContext context) {
+    final String text;
     if (!c.available) {
-      return AppCard(child: Text('Gmail checking is not set up in this build. Confirm each payment below by hand.', style: AppText.small));
+      text = 'Bank mail sync is not set up in this build. Confirm each payment below by hand.';
+    } else if (!c.enabled) {
+      text = 'Bank mail sync is off. Turn it on to confirm payments from your bank\'s alert mails.';
+    } else if (!c.connected) {
+      text = 'Connect Gmail in bank mail sync settings.';
+    } else {
+      text = c.syncStatus;
     }
     return AppCard(
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
-          Icon(Icons.mail_outline, color: AppColors.primary),
-          const SizedBox(width: AppSpace.sm),
-          Expanded(child: Text(c.connected ? c.account! : 'Check payments with Gmail', style: AppText.cardTitle)),
-          if (c.busy) const SmallSpinner(),
-        ]),
-        const SizedBox(height: AppSpace.xs),
-        Text(
-          c.connected
-              ? 'Bank alert mails are read on this phone only. Panarivu keeps just each used mail’s id and date, '
-                  'never its text.${c.lastScan == null ? '' : ' Last checked ${timeShort.format(c.lastScan!)}.'}'
-              : 'Panarivu reads bank alert mails on this phone (read-only) and confirms payments that match by amount, '
-                  'time and UPI ID or payee. Not every bank mails every UPI payment.',
-          style: AppText.small,
-        ),
-        const SizedBox(height: AppSpace.md),
-        if (c.connected)
-          Row(children: [
-            Expanded(child: FilledButton(onPressed: c.busy ? null : c.scan, child: const Text('Check now'))),
-            const SizedBox(width: AppSpace.sm),
-            OutlinedButton(onPressed: c.busy ? null : c.disconnect, child: const Text('Disconnect')),
-          ])
-        else
-          FilledButton(onPressed: c.busy ? null : c.connect, child: const Text('Connect Gmail')),
+      child: Row(children: [
+        Icon(Icons.mail_outline, color: AppColors.primary),
+        const SizedBox(width: AppSpace.sm),
+        Expanded(child: Text(text, style: AppText.small)),
+        if (c.busy)
+          const SmallSpinner()
+        else if (c.canSync)
+          TextButton(onPressed: c.scan, child: const Text('Sync now'))
+        else if (c.available)
+          TextButton(onPressed: () => openBankMailSettings(context), child: const Text('Settings')),
       ]),
     );
   }
@@ -163,41 +181,56 @@ class _PaymentTile extends StatelessWidget {
 
 enum _InKind { income, repayment }
 
-/// One bank mail with no entry: pick a category (money out) or an income source /
-/// the person who paid you back (money in), then save. Or ignore it.
-class _UnknownCard extends StatefulWidget {
-  const _UnknownCard({super.key, required this.ev, required this.c});
-  final PaymentEvidence ev;
+/// One unknown transaction (a "New" mail or an "Unknown" entry): pick a category (money
+/// out) or an income source / the person who paid you back (money in), then save.
+class _TagCard extends StatefulWidget {
+  const _TagCard({
+    super.key,
+    required this.isDebit,
+    required this.title,
+    required this.line,
+    required this.c,
+    required this.onSave,
+    required this.dismissLabel,
+    required this.dismissDone,
+    required this.onDismiss,
+  });
+  final bool isDebit;
+  final String title, line, dismissLabel, dismissDone;
   final ReconcileController c;
+  final Future<bool> Function(UnknownTag) onSave;
+  final Future<bool> Function() onDismiss;
 
   @override
-  State<_UnknownCard> createState() => _UnknownCardState();
+  State<_TagCard> createState() => _TagCardState();
 }
 
-class _UnknownCardState extends State<_UnknownCard> {
+class _TagCardState extends State<_TagCard> {
   _InKind _kind = _InKind.income;
   String? _category; // expense category or income source
   ({int? id, String name})? _person;
 
   UnknownTag? get _tag {
-    if (widget.ev.isDebit) return _category == null ? null : AsExpense(_category!);
-    if (_kind == _InKind.income) return _category == null ? null : AsIncome(_category!);
+    final c = _category;
+    if (c != null && c == Categories.unknown) return null; // re-tagging to "Unknown" changes nothing
+    if (widget.isDebit) return c == null ? null : AsExpense(c);
+    if (_kind == _InKind.income) return c == null ? null : AsIncome(c);
     final p = _person;
     return p == null ? null : AsRepayment(personId: p.id, name: p.name);
   }
 
   @override
   Widget build(BuildContext context) {
-    final ev = widget.ev, c = widget.c, tag = _tag;
+    final w = widget, c = w.c, tag = _tag, debit = w.isDebit;
     return AppCard(
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         ListTile(
           contentPadding: EdgeInsets.zero,
-          leading: Icon(ev.isDebit ? Icons.north_east : Icons.south_west, color: ev.isDebit ? AppColors.expense : AppColors.income),
-          title: Text(ev.title),
-          subtitle: Text(ev.line),
+          leading: Icon(debit ? Icons.north_east : Icons.south_west, color: debit ? AppColors.expense : AppColors.income),
+          title: Text(w.title),
+          subtitle: Text(w.line),
         ),
-        if (!ev.isDebit) ...[
+        if (!debit) ...[
           SizedBox(
             width: double.infinity,
             child: SegmentedButton<_InKind>(
@@ -213,11 +246,11 @@ class _UnknownCardState extends State<_UnknownCard> {
           ),
           const SizedBox(height: AppSpace.sm),
         ],
-        if (ev.isDebit || _kind == _InKind.income)
+        if (debit || _kind == _InKind.income)
           LinkField(
-            target: LinkTargetX.of(ev.isDebit ? MasterType.expense : MasterType.income),
+            target: LinkTargetX.of(debit ? MasterType.expense : MasterType.income),
             value: _category,
-            label: ev.isDebit ? 'Category' : 'Income source',
+            label: debit ? 'Category' : 'Income source',
             hint: 'Pick',
             onSelected: (o) => setState(() => _category = o.title),
           )
@@ -235,15 +268,15 @@ class _UnknownCardState extends State<_UnknownCard> {
         Row(children: [
           Expanded(
             child: OutlinedButton(
-              onPressed: c.busy ? null : () => _act(context, () => c.ignore(ev), 'Ignored'),
-              child: const Text('Ignore'),
+              onPressed: c.busy ? null : () => _act(context, w.onDismiss, w.dismissDone),
+              child: Text(w.dismissLabel),
             ),
           ),
           const SizedBox(width: AppSpace.sm),
           Expanded(
             flex: 2,
             child: FilledButton(
-              onPressed: c.busy || tag == null ? null : () => _act(context, () => c.tag(ev, tag), 'Saved'),
+              onPressed: c.busy || tag == null ? null : () => _act(context, () => w.onSave(tag), 'Saved'),
               child: const Text('Save'),
             ),
           ),

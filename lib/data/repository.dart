@@ -82,9 +82,11 @@ abstract class BudgetRepository {
   /// Deletes ids of mails received before [floor] (the 3-month rule).
   Future<void> deleteUsedMailsBefore(DateTime floor);
 
-  /// Alert senders learned from the user's own mail (lower case), beyond the built-in list.
-  Future<List<String>> mailSenders();
-  Future<void> setMailSender(String address, bool on);
+  /// A user-configured list for bank mail sync ([MailList]), lower case, sorted.
+  Future<List<String>> mailList(MailList list);
+
+  /// Replaces the whole list.
+  Future<void> setMailList(MailList list, List<String> values);
 
   // ---- backup ----
   /// Every row of every table (ids kept), stamped with the storage schema version.

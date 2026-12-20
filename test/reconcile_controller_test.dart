@@ -12,6 +12,7 @@ import 'package:budget_tracker/models/reconcile/payment_email.dart';
 import 'package:budget_tracker/models/reconcile/reconciler.dart';
 import 'package:budget_tracker/models/split.dart';
 import 'package:budget_tracker/models/upi.dart';
+import 'package:budget_tracker/views/bank_mail_settings_view.dart';
 import 'package:budget_tracker/views/reconcile_view.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -100,9 +101,13 @@ void main() {
         others: others,
       );
 
-  Future<ReconcileController> connected(FakeMail mail) async {
+  /// Sync on (HDFC sender, "Sync from" = 7 days ago), Gmail connected, first sync done.
+  Future<ReconcileController> connected(FakeMail mail, {List<String> self = const []}) async {
     final c = ReconcileController(app, mail);
     await c.init();
+    if (self.isNotEmpty) await repo.setMailList(MailList.self, self);
+    await c.init();
+    expect(await c.setEnabled(true), isTrue);
     await c.connect();
     expect(c.error, isNull);
     return c;
@@ -185,66 +190,170 @@ void main() {
     expect(app.pendingPayments, isEmpty);
   });
 
-  group('Unknown tab', () {
-    test('a debit with no entry is tagged as an expense; the sender is learned', () async {
-      final c = await connected(FakeMail([
-        debit('u1', '299.00', 'jio@paytm', 'JIO PREPAID', DateTime(2026, 12, 18, 20), from: 'Alerts <alerts@newbank.bank.in>', ref: '999988887777'),
-      ]));
-      expect(c.unknown.single.messageId, 'u1');
-      await c.tag(c.unknown.single, const AsExpense('Food & groceries'));
-      expect(c.error, isNull);
+  group('Unknown: saved as "Unknown" after the grace hour, then re-tagged', () {
+    final old = DateTime(2026, 12, 18, 20); // > 1 hour before "now"
+
+    test('an old unknown debit is saved as an Unknown expense with the mail\'s details', () async {
+      final c = await connected(FakeMail([debit('u1', '299.00', 'jio@paytm', 'JIO PREPAID', old, ref: '999988887777')]));
       final e = app.entriesWithRef('999988887777').single;
-      expect((e.kind, e.amountPaise, e.category, e.payee, e.note), (EntryKind.expense, 29900, 'Food & groceries', 'JIO PREPAID', 'From newbank mail'));
-      expect(c.unknown, isEmpty);
-      expect(await repo.mailSenders(), ['alerts@newbank.bank.in']);
+      expect((e.kind, e.amountPaise, e.category, e.payee, e.vpa, e.note),
+          (EntryKind.expense, 29900, Categories.unknown, 'JIO PREPAID', 'jio@paytm', 'From hdfcbank mail'));
+      expect(app.categoryNamed(Categories.unknown)!.kind, Need.want);
+      expect(c.unknownEntries.single.id, e.id);
+      expect(c.newMails, isEmpty);
+      expect(c.lastResult!.saved, 1);
       await c.scan();
-      expect(c.unknown, isEmpty, reason: 'used mail never comes back');
+      expect(app.entriesWithRef('999988887777'), hasLength(1), reason: 'never saved twice');
     });
 
-    test('a credit is tagged as income, or as a repayment from a new person', () async {
+    test('a mail inside the grace hour is "New", not saved; logging it by hand makes it drop off', () async {
+      final c = await connected(FakeMail([debit('n1', '299.00', 'jio@paytm', 'JIO', now.subtract(const Duration(minutes: 20)))]));
+      expect(c.newMails.single.messageId, 'n1');
+      expect(c.unknownEntries, isEmpty);
+      await app.saveEntries([Entry(kind: EntryKind.expense, amountPaise: 29900, day: dayKey(now), category: 'Food & groceries')], const []);
+      now = now.add(const Duration(hours: 2));
+      await c.scan();
+      expect(c.newMails, isEmpty);
+      expect(c.unknownEntries, isEmpty, reason: 'the hand-logged entry explains it');
+    });
+
+    test('a "New" mail can be tagged straight away, or ignored for good', () async {
       final c = await connected(FakeMail([
-        credit('s', '50,000.00', 'ACME PVT LTD', 'acme@icici', DateTime(2026, 12, 18, 9), ref: '100000000001'),
-        credit('r', '400.00', 'RAVI KUMAR', 'ravi@okaxis', DateTime(2026, 12, 18, 21), ref: '100000000002'),
+        debit('n1', '299.00', 'jio@paytm', 'JIO', now.subtract(const Duration(minutes: 20)), ref: '400000000001'),
+        debit('n2', '80.00', 'tea@ybl', 'TEA', now.subtract(const Duration(minutes: 10)), ref: '400000000002'),
       ]));
-      expect(c.unknown, hasLength(2));
-      await c.tag(c.unknown.firstWhere((e) => e.messageId == 's'), const AsIncome('Salary'));
-      await c.tag(c.unknown.single, const AsRepayment(personId: null, name: 'Ravi Kumar'));
-      expect(app.entriesWithRef('100000000001').single.kind, EntryKind.income);
+      expect(await c.tagNew(c.newMails.firstWhere((m) => m.messageId == 'n1'), const AsExpense('Food & groceries')), isTrue);
+      expect(app.entriesWithRef('400000000001').single.category, 'Food & groceries');
+      await c.ignoreNew(c.newMails.single);
+      now = now.add(const Duration(hours: 2));
+      await c.scan();
+      expect(c.unknownCount, 0);
+      expect(app.entriesWithRef('400000000002'), isEmpty);
+    });
+
+    test('Unknown income is re-tagged to a source, or to a repayment from a new person', () async {
+      final c = await connected(FakeMail([
+        credit('s', '50,000.00', 'ACME PVT LTD', 'acme@icici', old, ref: '100000000001'),
+        credit('r', '400.00', 'RAVI KUMAR', 'ravi@okaxis', old, ref: '100000000002'),
+      ]));
+      expect(c.unknownEntries.map((e) => e.kind), everyElement(EntryKind.income));
+      expect(await c.retag(c.unknownEntries.firstWhere((e) => e.upiRef == '100000000001'), const AsIncome('Salary')), isTrue);
+      expect(await c.retag(c.unknownEntries.single, const AsRepayment(personId: null, name: 'Ravi Kumar')), isTrue);
+      expect(app.entriesWithRef('100000000001').single.category, 'Salary');
       final rep = app.entriesWithRef('100000000002').single;
-      expect(rep.kind, EntryKind.repayment);
+      expect((rep.kind, rep.category), (EntryKind.repayment, null));
       expect(app.personById(rep.personId!)!.name, 'Ravi Kumar');
+      expect(c.unknownEntries, isEmpty);
     });
 
-    test('a debit cannot be tagged as income', () async {
-      final c = await connected(FakeMail([debit('u1', '299.00', 'jio@paytm', 'JIO', DateTime(2026, 12, 18, 20))]));
-      await c.tag(c.unknown.single, const AsIncome('Salary'));
+    test('Unknown expense re-tag keeps the same entry; wrong direction is refused; delete stays deleted', () async {
+      final c = await connected(FakeMail([debit('u1', '299.00', 'jio@paytm', 'JIO', old, ref: '500000000001')]));
+      final e = c.unknownEntries.single;
+      expect(await c.retag(e, const AsIncome('Salary')), isFalse);
       expect(c.error, contains('expense'));
-      expect(c.unknown, hasLength(1));
+      expect(await c.retag(e, const AsExpense('Food & groceries')), isTrue);
+      expect(app.entriesWithRef('500000000001').single.id, e.id);
+      final c2 = await connected(FakeMail([debit('u2', '5,000.00', 'me@okaxis', 'KAVI', old, ref: '500000000002')]));
+      await c2.deleteUnknown(c2.unknownEntries.single);
+      await c2.scan();
+      expect(app.entriesWithRef('500000000002'), isEmpty, reason: 'the mail is used: never comes back');
     });
 
-    test('ignore hides the mail for good; mails already logged by hand are not unknown', () async {
+    test('self transfers are skipped by name or masked UPI ID, and never come back', () async {
+      final c = await connected(
+        FakeMail([
+          credit('self1', '12,600.00', 'KAVIRAJ P.R', '******7344@ptyes', old, ref: '223232094591'),
+          debit('self2', '1,000.00', '*********7344@ptyes', 'Own account', old, ref: '223232094592'),
+          debit('shop', '594.00', '*********line@axl', 'ZEPTO MARKETPLACE PRIVATE LIMITED', old, ref: '634509257279'),
+        ]),
+        self: ['Kaviraj P.R', 'kavi7344@ptyes'],
+      );
+      expect(c.unknownEntries.map((e) => e.payee), ['ZEPTO MARKETPLACE PRIVATE LIMITED']);
+      expect(c.lastResult!.selfSkipped, 2);
+      expect(await repo.usedMailIds(['self1', 'self2']), {'self1', 'self2'});
+    });
+
+    test('mails already logged by hand are not unknown', () async {
       final logged = DateTime(2026, 12, 18);
       await app.saveEntries([Entry(kind: EntryKind.expense, amountPaise: 29900, day: dayKey(logged), category: 'Food & groceries')], const []);
-      final c = await connected(FakeMail([
-        debit('hand', '299.00', 'jio@paytm', 'JIO', DateTime(logged.year, logged.month, logged.day, 12), ref: '300000000001'),
-        debit('self', '5,000.00', 'me@okaxis', 'KAVI', DateTime(2026, 12, 18, 12), ref: '300000000002'),
-      ]));
-      expect(c.unknown.map((e) => e.messageId), ['self']);
-      await c.ignore(c.unknown.single);
+      final c = await connected(FakeMail([debit('hand', '299.00', 'jio@paytm', 'JIO', DateTime(2026, 12, 18, 12), ref: '300000000001')]));
+      expect(c.unknownCount, 0);
+    });
+
+    test('non-payment mails from the sender are downloaded once, then never again', () async {
+      final mail = FakeMail([RawEmail(id: 'notice', from: _hdfc, subject: 'Your nominee details', body: 'Please update.', receivedAt: old)]);
+      final c = await connected(mail);
+      expect(await repo.usedMailIds(['notice']), {'notice'});
+      c.disconnect();
+      await c.connect();
+      expect(mail.gets, ['notice'], reason: 'used ids are skipped even after the session cache is cleared');
+    });
+  });
+
+  group('settings', () {
+    test('first switch-on fills the HDFC sender and "Sync from" = 7 days ago; off stops syncing', () async {
+      final mail = FakeMail();
+      final c = ReconcileController(app, mail);
+      await c.init();
+      expect(c.enabled, isFalse);
+      expect(c.senders, isEmpty);
+      expect(c.syncFrom, isNull);
+      await c.setEnabled(true);
+      expect(c.senders, ['alerts@hdfcbank.bank.in']);
+      expect(c.syncFrom, DateTime(2026, 12, 12));
+      await c.setEnabled(false);
+      await c.connect();
+      expect(mail.windows, isEmpty, reason: 'off: connecting does not sync');
+      expect(await c.scan(), isFalse);
+      expect(c.error, contains('off'));
+    });
+
+    test('senders: comma separated; a bad part is refused and nothing changes', () async {
+      final c = await connected(FakeMail());
+      expect(await c.saveSenders('alerts@hdfcbank.bank.in, oops'), isFalse);
+      expect(c.error, contains('oops'));
+      expect(await c.saveSenders(' ALERTS@hdfcbank.bank.in , alerts@axis.bank.in '), isTrue);
+      expect(await repo.mailList(MailList.senders), ['alerts@axis.bank.in', 'alerts@hdfcbank.bank.in']);
+      expect(await c.saveSenders(' , '), isFalse);
+    });
+
+    test('settings survive a restart (new controller reads them back), including last sync', () async {
+      final c = await connected(FakeMail());
+      await c.saveSelf('Kaviraj P.R');
+      await c.setSyncFrom(DateTime(2026, 12, 1));
+      final again = ReconcileController(app, FakeMail());
+      await again.init();
+      expect((again.enabled, again.syncFrom, again.lastSync), (true, DateTime(2026, 12, 1), now));
+      expect(again.senders, ['alerts@hdfcbank.bank.in']);
+      expect(again.self, ['kaviraj p.r']);
+    });
+
+    test('"Sync from" is clamped to the 3-month floor and to today; nothing before it is read', () async {
+      final mail = FakeMail();
+      final c = await connected(mail);
+      await c.setSyncFrom(DateTime(2026, 1, 1));
+      expect(c.syncFrom, DateTime(2026, 9));
+      await c.setSyncFrom(DateTime(2027, 1, 1));
+      expect(c.syncFrom, DateTime(2026, 12, 19));
+      await c.setSyncFrom(DateTime(2026, 12, 15));
+      mail.windows.clear();
       await c.scan();
-      expect(c.unknown, isEmpty);
+      expect(mail.windows.every((w) => !w.$1.isBefore(DateTime(2026, 12, 15))), isTrue);
     });
 
-    test('only the last 7 days are listed', () async {
-      final c = await connected(FakeMail([debit('old', '10.00', 'a@ybl', 'A', now.subtract(const Duration(days: 8)))]));
-      expect(c.unknown, isEmpty);
-    });
-
-    test('a shop mail from an unknown sender without ref or UPI ID is ignored', () async {
-      final c = await connected(FakeMail([
-        RawEmail(id: 'shop', from: 'orders@shop.example', subject: 'Order placed', body: 'You paid ₹500 for your order.', receivedAt: now),
-      ]));
-      expect(c.unknown, isEmpty);
+    test('later syncs read only new mail; moving "Sync from" earlier reads back to it once', () async {
+      final mail = FakeMail();
+      final c = await connected(mail);
+      expect(mail.windows.first.$1, DateTime(2026, 12, 12));
+      now = now.add(const Duration(days: 2));
+      mail.windows.clear();
+      await c.scan();
+      expect(mail.windows.single.$1, DateTime(2026, 12, 18, 10), reason: 'last sync − 1 day overlap');
+      await c.setSyncFrom(DateTime(2026, 12, 1));
+      mail.windows.clear();
+      await c.scan();
+      expect(mail.windows.first.$1, DateTime(2026, 12, 1));
+      expect(mail.windows, hasLength(3), reason: '1 Dec → 21 Dec in 7-day pieces');
     });
   });
 
@@ -255,10 +364,11 @@ void main() {
       await connected(mail);
       expect(await repo.usedMailIds(['aug', 'sep']), {'sep'});
       expect(await repo.getInt(MailRetention.floorKey), DateTime(2026, 9).millisecondsSinceEpoch);
-      expect(mail.windows.single.$1.isBefore(DateTime(2026, 9)), isFalse);
+      expect(mail.windows.every((w) => !w.$1.isBefore(DateTime(2026, 9))), isTrue);
 
       now = DateTime(2027, 1, 1, 8);
       final c = ReconcileController(app, mail);
+      await c.init();
       await c.connect();
       expect(await repo.usedMailIds(['sep']), isEmpty, reason: 'September drops out on 1 Jan');
       expect(await repo.getInt(MailRetention.floorKey), DateTime(2026, 10).millisecondsSinceEpoch);
@@ -274,7 +384,7 @@ void main() {
   });
 
   group('review fixes (controller)', () {
-    test('"It failed" on a success mail keeps the mail free: it shows on Unknown next time', () async {
+    test('"It failed" on a success mail keeps the mail free: it shows as unknown next time', () async {
       await pending('milk@okaxis', 'Santhi Milks', 50, _paidAt);
       final c = await connected(FakeMail([
         RawEmail(id: 'a', from: _hdfc, subject: 'Debit alert', body: 'INR 50.00 debited from A/c XX1234. UPI Ref 123456789012', receivedAt: _paidAt),
@@ -284,7 +394,7 @@ void main() {
       expect(await repo.usedMailIds(['a']), isEmpty);
       now = now.add(const Duration(minutes: 5));
       await c.scan();
-      expect(c.unknown.single.messageId, 'a');
+      expect(c.newMails.single.messageId, 'a', reason: 'still inside the grace hour');
     });
 
     test('a monthly bulk salary explains its credit mail', () async {
@@ -294,24 +404,25 @@ void main() {
           Entry(kind: EntryKind.income, amountPaise: d.day == 31 ? 3000000 - 30 * 96774 : 96774, day: dayKey(d), category: 'Salary', batchId: 77),
       ], const []);
       final c = await connected(FakeMail([credit('sal', '30,000.00', 'ACME PVT LTD', 'acme@icici', DateTime(2026, 12, 15, 9))]));
-      expect(c.unknown, isEmpty);
+      expect(c.unknownCount, 0);
     });
 
     test('an action tapped while a check runs says so and returns false', () async {
       final c = await connected(FakeMail());
       c.busy = true;
-      expect(await c.ignore(PaymentEvidence(messageId: 'x', at: now, amountPaise: 100, sender: 's')), isFalse);
-      expect(c.error, contains('Still checking'));
+      expect(await c.ignoreNew(PaymentEvidence(messageId: 'x', at: now, amountPaise: 100, sender: 's')), isFalse);
+      expect(c.error, contains('Still syncing'));
     });
 
-    test('search windows: one per pending payment plus the last 7 days, merged, clipped', () {
+    test('search windows: one per pending payment plus the Unknown window, merged, clipped', () {
       final p1 = PendingPayment(entryId: 1, totalPaise: 1, day: DateTime(2026, 11, 25), paidAt: DateTime(2026, 11, 25, 9));
       final p2 = PendingPayment(entryId: 2, totalPaise: 1, day: DateTime(2026, 11, 25), paidAt: DateTime(2026, 11, 25, 9, 20));
       final p3 = PendingPayment(entryId: 3, totalPaise: 1, day: DateTime(2026, 12, 15)); // day only, inside the 7 days
-      final w = ReconcileController.searchWindows([p1, p2, p3], now, DateTime(2026, 11, 19));
+      final w = ReconcileController.searchWindows([p1, p2, p3], now, DateTime(2026, 11, 19), now.subtract(const Duration(days: 3)));
       expect(w, [
         (DateTime(2026, 11, 25, 8, 58), DateTime(2026, 11, 25, 9, 50)),
-        (now.subtract(const Duration(days: 7)), now),
+        (DateTime(2026, 12, 15), DateTime(2026, 12, 16)),
+        (now.subtract(const Duration(days: 3)), now),
       ]);
     });
   });
@@ -342,28 +453,34 @@ void main() {
   test('onResume checks only when something is pending, and not twice within 2 minutes', () async {
     final mail = FakeMail();
     final c = await connected(mail);
-    expect(mail.windows, hasLength(1));
+    final first = mail.windows.length;
+    expect(first, greaterThan(0));
     now = now.add(const Duration(minutes: 5));
     await c.onResume();
-    expect(mail.windows, hasLength(1), reason: 'nothing pending');
+    expect(mail.windows, hasLength(first), reason: 'nothing pending');
     await pending('tea@ybl', 'Tea', 50, now);
     await c.onResume();
+    final afterOne = mail.windows.length;
+    expect(afterOne, greaterThan(first));
+    expect(c.lastSync, now);
     await c.onResume();
-    expect(mail.windows, hasLength(2));
+    expect(mail.windows, hasLength(afterOne), reason: 'not twice within 2 minutes');
   });
 
   test('expired access shows a reconnect message', () async {
     final mail = FakeMail()..failWith = const GmailNotConnected();
     final c = ReconcileController(app, mail);
+    await c.init();
+    await c.setEnabled(true);
     await c.connect();
     expect(c.error, contains('Connect again'));
     expect(c.busy, isFalse);
   });
 
-  test('Gmail query: known senders OR alert wording, exact epoch window', () {
+  test('Gmail query: only the configured senders, exact epoch window', () {
     final q = GmailSource.query(DateTime.fromMillisecondsSinceEpoch(1000000), DateTime.fromMillisecondsSinceEpoch(2000000),
-        ['alerts@hdfcbank.bank.in']);
-    expect(q, '{from:alerts@hdfcbank.bank.in debited credited} after:1000 before:2001 -category:promotions -category:social');
+        ['alerts@hdfcbank.bank.in', 'alerts@axis.bank.in']);
+    expect(q, '{from:alerts@hdfcbank.bank.in from:alerts@axis.bank.in} after:1000 before:2001');
   });
 
   test('Gmail API message JSON decodes to text, sender and time', () {
@@ -388,7 +505,7 @@ void main() {
     expect(const PaymentEmailParser().parse(raw)!.amountPaise, 5000);
   });
 
-  testWidgets('Reconcile screen: confirm tab, then tag on the Unknown tab', (tester) async {
+  testWidgets('Reconcile screen: confirm tab, then delete on the Unknown tab', (tester) async {
     await pending('milk@okaxis', 'Santhi Milks', 50, _paidAt);
     final c = ReconcileController(
         app,
@@ -396,13 +513,17 @@ void main() {
           RawEmail(id: 'a', from: _hdfc, subject: 'Debit alert', body: 'INR 50.00 debited from A/c XX1234. UPI Ref 123456789012', receivedAt: _paidAt),
           debit('u1', '299.00', 'jio@paytm', 'JIO PREPAID', DateTime(2026, 12, 18, 20), ref: '999988887777'),
         ]));
+    await c.init();
+    await c.setEnabled(true);
     await tester.pumpWidget(MultiProvider(
       providers: [ChangeNotifierProvider.value(value: app), ChangeNotifierProvider.value(value: c)],
       child: const MaterialApp(home: ReconcileView()),
     ));
     expect(find.textContaining('Did it go through?'), findsOneWidget);
-    await tester.tap(find.text('Connect Gmail'));
+    expect(find.textContaining('Connect Gmail'), findsOneWidget);
+    await c.connect();
     await tester.pumpAndSettle();
+    expect(find.textContaining('Last synced 19 Dec'), findsOneWidget);
     expect(find.text('Unknown (1)'), findsOneWidget);
     expect(find.textContaining('matches the amount and time'), findsOneWidget);
     await tester.tap(find.text('It was paid'));
@@ -413,9 +534,25 @@ void main() {
     await tester.tap(find.text('Unknown (1)'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Paid ₹299'), findsOneWidget);
-    await tester.tap(find.text('Ignore'));
+    await tester.tap(find.text('Delete'));
     await tester.pumpAndSettle();
     expect(find.text('Unknown (0)'), findsOneWidget);
-    expect(find.text('Every bank mail has an entry.'), findsOneWidget);
+    expect(find.text('Nothing to tag.'), findsOneWidget);
+  });
+
+  testWidgets('Bank mail sync settings page: switch on, senders shown, last sync visible', (tester) async {
+    final c = ReconcileController(app, FakeMail());
+    await c.init();
+    await tester.pumpWidget(MultiProvider(
+      providers: [ChangeNotifierProvider.value(value: app), ChangeNotifierProvider.value(value: c)],
+      child: const MaterialApp(home: BankMailSettingsView()),
+    ));
+    expect(find.text('Sender mail IDs'), findsNothing, reason: 'hidden while off');
+    await tester.tap(find.byType(Switch));
+    await tester.pumpAndSettle();
+    expect(find.text('Sender mail IDs'), findsOneWidget);
+    expect(tester.widget<TextField>(find.byType(TextField).first).controller!.text, 'alerts@hdfcbank.bank.in');
+    expect(find.text('Not synced yet'), findsOneWidget);
+    expect(find.text('12 Dec'), findsOneWidget, reason: 'Sync from = 7 days ago');
   });
 }

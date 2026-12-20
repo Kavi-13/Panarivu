@@ -22,8 +22,8 @@ abstract class PaymentEmailSource {
   /// Forgets the account and revokes access.
   Future<void> disconnect();
 
-  /// Ids of mails received in [from, to] that are from one of [senders] or talk about
-  /// money debited/credited, newest first, at most [max]. One cheap call per 100 ids.
+  /// Ids of mails from one of [senders] received in [from, to], newest first, at most
+  /// [max]. One cheap call per 100 ids.
   Future<List<String>> listIds(DateTime from, DateTime to, List<String> senders, {int max = 300});
 
   /// One full message.
@@ -48,13 +48,11 @@ class GmailSource implements PaymentEmailSource {
   static const _clientId = String.fromEnvironment('GMAIL_WEB_CLIENT_ID');
   static const _api = 'https://gmail.googleapis.com/gmail/v1/users/me';
 
-  /// Gmail search for [senders] OR alert wording, in [from, to]. Epoch seconds keep the
-  /// window exact (plain dates mean midnight Pacific time; Gmail API filtering guide).
-  static String query(DateTime from, DateTime to, List<String> senders) {
-    final terms = [for (final s in senders) 'from:$s', 'debited', 'credited'];
-    return '{${terms.join(' ')}} after:${from.millisecondsSinceEpoch ~/ 1000} '
-        'before:${to.millisecondsSinceEpoch ~/ 1000 + 1} -category:promotions -category:social';
-  }
+  /// Gmail search: mail from any of [senders] received in [from, to]. Epoch seconds keep
+  /// the window exact (plain dates mean midnight Pacific; Gmail API filtering guide).
+  static String query(DateTime from, DateTime to, List<String> senders) =>
+      '{${[for (final s in senders) 'from:$s'].join(' ')}} '
+      'after:${from.millisecondsSinceEpoch ~/ 1000} before:${to.millisecondsSinceEpoch ~/ 1000 + 1}';
 
   /// [authHeaders] replaces Google sign-in in tests.
   GmailSource({http.Client? client, Future<Map<String, String>> Function()? authHeaders})

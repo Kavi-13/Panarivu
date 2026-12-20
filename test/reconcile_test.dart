@@ -128,18 +128,60 @@ void main() {
     });
   });
 
-  group('trust: a mail from an unknown sender needs real UPI proof', () {
-    const known = {'alerts@hdfcbank.bank.in'};
-    test('known sender is trusted', () {
-      expect(isTrustedEvidence(parser.parse(mail('Debit alert', 'INR 50.00 debited from A/c XX1234.'))!, known), isTrue);
+  group('owner\'s HDFC samples (2026-12-20)', () {
+    test('sample 1: credit from KAVIRAJ P.R, masked UPI ID', () {
+      final ev = parser.parse(mail('View: Account update for your HDFC Bank A/c', '''Dear Customer,
+
+Greetings from HDFC Bank!
+
+We're writing to inform you that Rs.12600.00 has been successfully credited to your HDFC Bank account ending in 9354.
+
+Transaction Details:
+a. Date: 19-12-26
+b. Sender: KAVIRAJ P.R (VPA: ******7344@ptyes)
+c. UPI Reference No.: 223232094591
+
+Need Help?
+India (Toll-Free): 1800 258 6161'''))!;
+      expect((ev.direction, ev.amountPaise, ev.payee, ev.vpa, ev.upiRef),
+          (Direction.inward, 1260000, 'KAVIRAJ P.R', '******7344@ptyes', '223232094591'));
     });
-    test('unknown sender with a UPI ID or UPI/RRN/UTR ref is trusted', () {
-      expect(isTrustedEvidence(parser.parse(mail('Alert', 'Rs 50 debited to VPA tea@ybl on 19-12-26', from: 'x@newbank.bank.in'))!, known), isTrue);
-      expect(isTrustedEvidence(parser.parse(mail('Alert', 'Rs 50 debited. UPI Ref No 123456789012', from: 'x@newbank.bank.in'))!, known), isTrue);
+
+    test('sample 2: debit to Ms Haritha S', () {
+      final ev = parser.parse(mail('You have done a UPI txn. Check details!',
+          'Rs.300.00 is debited from your account ending 9354 towards VPA **********3313@okaxis (Ms Haritha S) on 16-12-26.\n\n'
+          'UPI transaction reference no.: 620309714645.\n\nIf you did not authorize this transaction, please report it immediately'))!;
+      expect((ev.direction, ev.amountPaise, ev.payee, ev.vpa, ev.upiRef),
+          (Direction.out, 30000, 'Ms Haritha S', '**********3313@okaxis', '620309714645'));
     });
-    test('shop mail with only a "Transaction ID" is not trusted', () {
-      final ev = parser.parse(mail('Refund processed', 'Refund of Rs 499 credited. Transaction ID: 40912345678', from: 'orders@shop.example.com'))!;
-      expect(isTrustedEvidence(ev, known), isFalse);
+
+    test('sample 3: debit to Zepto', () {
+      final ev = parser.parse(mail('You have done a UPI txn. Check details!',
+          'Rs.594.00 is debited from your account ending 9354 towards VPA *********line@axl (ZEPTO MARKETPLACE PRIVATE LIMITED) on 11-12-26.\n\n'
+          'UPI transaction reference no.: 634509257279.\n\nWarm regards,\nHDFC Bank'))!;
+      expect((ev.direction, ev.amountPaise, ev.payee, ev.upiRef), (Direction.out, 59400, 'ZEPTO MARKETPLACE PRIVATE LIMITED', '634509257279'));
+    });
+  });
+
+  group('MailSync settings helpers', () {
+    test('senders: comma separated, trimmed, lower case, unique; bad parts reported', () {
+      final p = MailSync.parseSenders(' Alerts@HDFCbank.bank.in , alerts@hdfcbank.bank.in,, not-a-mail , x@axis.bank.in');
+      expect(p.valid, ['alerts@hdfcbank.bank.in', 'x@axis.bank.in']);
+      expect(p.invalid, ['not-a-mail']);
+    });
+
+    test('self list: names and UPI IDs, short bits dropped', () {
+      expect(MailSync.parseSelf('Kaviraj P.R, kavi7344@ptyes, , ab'), ['kaviraj p.r', 'kavi7344@ptyes']);
+    });
+
+    test('self transfer: by name words or by (masked) UPI ID', () {
+      PaymentEvidence ev({String? payee, String? vpa}) =>
+          PaymentEvidence(messageId: 'x', at: _t, amountPaise: 1260000, sender: 's', payee: payee, vpa: vpa, direction: Direction.inward);
+      expect(MailSync.isSelfTransfer(ev(payee: 'KAVIRAJ P.R'), ['kaviraj']), isTrue);
+      expect(MailSync.isSelfTransfer(ev(payee: 'KAVIRAJ P.R'), ['kaviraj p.r']), isTrue);
+      expect(MailSync.isSelfTransfer(ev(vpa: '******7344@ptyes'), ['kavi7344@ptyes']), isTrue);
+      expect(MailSync.isSelfTransfer(ev(payee: 'Ms Haritha S', vpa: '**********3313@okaxis'), ['kaviraj', 'kavi7344@ptyes']), isFalse);
+      expect(MailSync.isSelfTransfer(ev(payee: 'RAJ KUMAR'), ['kaviraj']), isFalse, reason: 'whole words, not substrings');
     });
   });
 

@@ -13,12 +13,17 @@ listener remains the better primary signal and can feed the same `Reconciler` la
 pending, and when Reconcile opens; at most once per 2 minutes. Android cannot reliably run a
 job exactly 5 minutes later in the background, so "check on return" replaces a timer.
 
-**Gmail query.** `{from:<known senders> debited credited} after:<epoch> before:<epoch>`
-(epoch seconds keep the window exact; plain dates mean midnight Pacific). Built-in senders:
-`alerts@hdfcbank.bank.in`, `alerts@hdfcbank.net`, `alerts@axis.bank.in`, `alerts@axisbank.com`
-(only these were verifiable). Other banks are **learned**: a sender is saved when a mail from
-it is used. A mail from an unknown sender counts only with a UPI ref or UPI ID (keeps shop
-and order mails out).
+**Settings → Bank mail sync** (`lib/views/bank_mail_settings_view.dart`, owner-approved
+2026-12-20). Off by default. On/off switch; Gmail account connect/disconnect; **sender mail
+IDs** as comma-separated values (first switch-on fills `alerts@hdfcbank.bank.in`); **self
+transfers** (own names / UPI IDs, comma-separated); **Sync from** date (first switch-on: 7 days
+ago; clamped to the 3-month floor and today); last sync time with what it did
+("N confirmed · N saved as Unknown · N self transfers skipped") and Sync now. Lists live in
+`mail_lists(list, value)`; switch, dates in `settings` (`MailSettings`).
+
+**Gmail query.** `{from:a from:b} after:<epoch s> before:<epoch s>` — only the configured
+senders, no keyword search, no learning. Epoch seconds keep the window exact. Searched in
+7-day chunks with a 1-day overlap; later syncs start from last sync − 1 day.
 
 **Matching** (`lib/models/reconcile/reconciler.dart`):
 * same amount in paise; mail received −2 to +30 min from pay time (pay time = the entry's app
@@ -34,18 +39,27 @@ and order mails out).
 Owner's example: two ₹50 payments; mail 1 confirmed payment 1, so it can never confirm
 payment 2 in any later check.
 
-**Unknown tab.** Successful debit/credit mails of the last 7 days that no saved entry explains
-(same direction + amount on the same day or the day before, or same ref; one entry explains
-one mail; a split payment counts as one debit; a bulk batch as one transaction). Debit →
-expense category; credit → income source **or** repayment from a person (new person allowed);
-or Ignore. Rebuilt from Gmail on every check; nothing about it is stored.
+**Unknown tab.** A successful debit/credit mail that no saved entry explains (same direction
++ amount: a single entry covers its day to the next day, a bulk batch the day before its first
+day to the day after its last; if both sides carry a UPI ref, only an equal ref explains):
+* mail **younger than 1 hour** → "New · last hour" list (the payment may still be entered by
+  hand): tag a category / income source / repayment from a person, or Ignore;
+* **older than 1 hour** → saved automatically as an entry in category **Unknown** (expense,
+  Want; or income) with the parsed amount, date, payee, UPI ID and ref. They show in the
+  Unknown tab; retag (credit: income or repayment — atomic delete + insert) or Delete.
+* **self transfer** (payee matches an own name — every 3+ letter word — or own UPI ID) →
+  skipped.
+Every handled mail id goes to `used_mails` so it is never fetched again, including mails that
+are not payments (OTPs, offers) and failed mails.
 
-**Storage (schema v7).** Only `used_mails(message_id, mail_at)` — the mail's own received
-date — and `mail_senders(address)`. No mail text, ever. **3-month rule**
+**Storage (schema v7).** `used_mails(message_id, mail_at)` — the mail's own received date —
+and `mail_lists(list, value)` (senders, self). No raw mail text, ever; Unknown entries keep
+only parsed fields. **3-month rule**
 (`MailRetention`): keep ids of the current month + 3 previous months; when a month drops out its
 ids are deleted and the scan floor (`settings: reconcile.floor`) moves to the start of the
 oldest kept month; Gmail is never searched before the floor. A backup restore clears
-`used_mails` and sets the floor to now; the floor is device state and is not exported.
+`used_mails` and sets the floor to now; floor, last sync and covered-from are device state and
+are not exported.
 
 **Parser** (`lib/models/reconcile/payment_email.dart`) handles HDFC's current debit layout
 (owner's real mail: masked VPA, payee in brackets, 8-digit ref `00296114` with leading zeros),
@@ -66,14 +80,14 @@ skips ₹1–2 verification credits, OTPs, offers.
 ### Research (2026-12-20, sources in the session report)
 
 * Only HDFC and Axis alert senders are publicly verifiable; RBI's `.bank.in` move changed
-  sender domains in different shapes, so senders are learned, not guessed.
+  sender domains in different shapes, so the owner types the senders (no guessing, no learning).
 * From Jan 2027 HDFC, ICICI, Canara stop SMS for small UPI amounts; email becomes the record.
 * No public failed-UPI email template was found; refunds arrive as normal credits.
 
 ### Not verified yet
 
-* Only one real mail (HDFC debit). Collect redacted real samples (SBI, ICICI, Axis, Canara,
-  Indian Bank, HDFC credit) and add them to `test/reconcile_test.dart`.
+* Four real HDFC mails (3 debits, 1 credit) are tests. Other banks need redacted real samples
+  in `test/reconcile_test.dart` before their senders are recommended.
 * Not run on a phone: Google sign-in needs the Cloud setup above.
 
 ## Gmail scraping: problems found

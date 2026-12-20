@@ -4,11 +4,14 @@ import 'package:provider/provider.dart';
 import '../controllers/app_controller.dart';
 import '../controllers/backup_controller.dart';
 import '../controllers/lock_controller.dart';
+import '../controllers/reconcile_controller.dart';
 import '../controllers/reminder_controller.dart';
 import '../controllers/spend_alert_controller.dart';
+import '../controllers/view_models.dart';
 import '../core/format.dart';
 import '../core/theme.dart';
 import '../models/backup.dart';
+import 'bank_mail_settings_view.dart';
 import 'lock_screen.dart' show outsideApp;
 import 'widgets/amount_field.dart';
 import 'widgets/common.dart';
@@ -29,6 +32,7 @@ class SettingsView extends StatelessWidget {
     final backup = context.watch<BackupController?>();
     final lock = context.watch<LockController?>();
     final alerts = context.watch<SpendAlertController?>();
+    final mail = context.watch<ReconcileController?>();
     return Scaffold(
       appBar: AppBar(title: const Text('Settings')),
       body: ScreenList(children: [
@@ -89,6 +93,17 @@ class SettingsView extends StatelessWidget {
           ]),
         ),
         _LimitsCard(app: app, alerts: alerts),
+        if (mail != null)
+          AppCard(
+            padding: EdgeInsets.zero,
+            child: ListTile(
+              leading: const Icon(Icons.mail_outline),
+              title: const Text('Bank mail sync'),
+              subtitle: Text(mail.enabled ? mail.syncStatus : 'Off'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => openBankMailSettings(context),
+            ),
+          ),
         if (reminders != null) _ReminderCard(reminders),
         if (backup != null) _BackupCard(backup),
         if (backup != null) _ExcelCard(backup),

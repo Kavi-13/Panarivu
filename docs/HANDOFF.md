@@ -54,6 +54,7 @@ secrets), README with marketing, team brief (`docs/marketing/team-brief/`), prod
 * Merge the PR for this branch; add CI signing secrets.
 * Payment confirmation: **Gmail Reconcile v2** (owner-approved design, 2026-12-20): two tabs
   (To confirm / Unknown), no duplicate knock-off via used-mail ids, 3-month rule, schema **v7**
-  (`used_mails`, `mail_senders`). **Goals slice S2 now needs schema v8.** Needs Google Cloud setup
+  (`used_mails`, `mail_lists`). Settings → Bank mail sync (on/off, senders, self transfers,
+  Sync from, last sync); unmatched mails older than 1 hour are saved as **Unknown** entries. **Goals slice S2 now needs schema v8.** Needs Google Cloud setup
   + real mail samples: `docs/design/reconcile-notes.md`.
 * SMS research: `docs/research_sms_and_statement_import.md`.

@@ -193,7 +193,7 @@ class MemoryRepository implements BudgetRepository {
 
   // ---- Reconcile (Gmail) ----
   final _usedMails = <String, DateTime>{};
-  final _mailSenders = <String>{};
+  final _mailLists = <MailList, Set<String>>{};
 
   @override
   Future<Set<String>> usedMailIds(Iterable<String> messageIds) async => messageIds.where(_usedMails.containsKey).toSet();
@@ -209,13 +209,11 @@ class MemoryRepository implements BudgetRepository {
   Future<void> deleteUsedMailsBefore(DateTime floor) async => _usedMails.removeWhere((_, at) => at.isBefore(floor));
 
   @override
-  Future<List<String>> mailSenders() async => _mailSenders.toList()..sort();
+  Future<List<String>> mailList(MailList list) async => (_mailLists[list] ?? const <String>{}).toList()..sort();
 
   @override
-  Future<void> setMailSender(String address, bool on) async {
-    final a = address.trim().toLowerCase();
-    on ? _mailSenders.add(a) : _mailSenders.remove(a);
-  }
+  Future<void> setMailList(MailList list, List<String> values) async =>
+      _mailLists[list] = {for (final v in values) v.trim().toLowerCase()}..remove('');
 
   // ---- backup ----
 
@@ -234,7 +232,7 @@ class MemoryRepository implements BudgetRepository {
             if (m.value.isNotEmpty) m.key: Map.of(m.value),
         },
         noSpend: {..._noSpend},
-        settings: Map.of(_settings)..remove(MailRetention.floorKey), // device state, not data
+        settings: Map.of(_settings)..removeWhere((k, _) => MailSettings.deviceState.contains(k)), // device state, not data
       );
 
   @override
@@ -277,7 +275,8 @@ class MemoryRepository implements BudgetRepository {
       ..addAll(s.noSpend);
     _settings
       ..clear()
-      ..addAll(s.settings);
+      ..addAll(s.settings)
+      ..removeWhere((k, _) => MailSettings.deviceState.contains(k));
     // Same as SQLite: used-mail ids are cleared and Gmail is never searched before now.
     _usedMails.clear();
     _settings[MailRetention.floorKey] = DateTime.now().millisecondsSinceEpoch;

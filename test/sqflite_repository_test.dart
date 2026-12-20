@@ -196,7 +196,7 @@ void main() {
         ['id', 'type', 'name', 'kind', 'liquidity', 'archived', 'obligation']);
     expect(await columns(name, 'entries'), contains('batch_id'));
     expect(await indexes(name, 'entries'), ['idx_entries_batch', 'idx_entries_day', 'idx_entries_split', 'idx_entries_upi_ref']);
-    expect(await tables(name), ['budgets', 'categories', 'entries', 'mail_senders', 'no_spend', 'people', 'settings', 'used_mails']);
+    expect(await tables(name), ['budgets', 'categories', 'entries', 'mail_lists', 'no_spend', 'people', 'settings', 'used_mails']);
     expect(await repo.categories(), isEmpty, reason: 'no predefined master records of any type');
     expect(await tables(name), isNot(contains('categories_v5')));
   });
@@ -290,7 +290,7 @@ void main() {
       expect(await columns(name, 'entries'), contains('batch_id'));
       expect(await indexes(name, 'entries'), ['idx_entries_batch', 'idx_entries_day', 'idx_entries_split', 'idx_entries_upi_ref']);
       expect((await repo.entriesBetween(0, 1 << 30)).every((x) => x.batchId == null), isTrue);
-      expect(await tables(name), ['budgets', 'categories', 'entries', 'mail_senders', 'no_spend', 'people', 'settings', 'used_mails']);
+      expect(await tables(name), ['budgets', 'categories', 'entries', 'mail_lists', 'no_spend', 'people', 'settings', 'used_mails']);
     });
 
     test('the migrated database works with the v2 API', () async {
@@ -346,7 +346,7 @@ void main() {
       expect(await userVersion(name), 7);
       expect(await columns(name, 'entries'), contains('batch_id'));
       expect(await indexes(name, 'entries'), ['idx_entries_batch', 'idx_entries_day', 'idx_entries_split', 'idx_entries_upi_ref']);
-      expect(await tables(name), ['budgets', 'categories', 'entries', 'mail_senders', 'no_spend', 'people', 'settings', 'used_mails']);
+      expect(await tables(name), ['budgets', 'categories', 'entries', 'mail_lists', 'no_spend', 'people', 'settings', 'used_mails']);
     });
 
     test('keeps entries (as manual), categories, budgets, no-spend days and settings', () async {
@@ -424,7 +424,7 @@ void main() {
       expect(await userVersion(name), 7);
       expect(await columns(name, 'categories'),
           ['id', 'type', 'name', 'kind', 'liquidity', 'archived', 'obligation']);
-      expect(await tables(name), ['budgets', 'categories', 'entries', 'mail_senders', 'no_spend', 'people', 'settings', 'used_mails']);
+      expect(await tables(name), ['budgets', 'categories', 'entries', 'mail_lists', 'no_spend', 'people', 'settings', 'used_mails']);
       expect(await indexes(name, 'entries'), ['idx_entries_batch', 'idx_entries_day', 'idx_entries_split', 'idx_entries_upi_ref']);
     });
 

@@ -79,12 +79,12 @@ class SqfliteRepository implements BudgetRepository {
         await txn.execute('CREATE INDEX idx_entries_upi_ref ON entries(upi_ref)');
       });
 
-  /// v7: Reconcile. Ids of mails already used (never reused) and learned alert senders.
+  /// v7: Reconcile. Ids of mails already used (never reused) and the user's sync lists.
   /// Not part of backups: a restore clears used_mails and moves the scan floor to now.
   static Future<void> _createV7Tables(DatabaseExecutor db) async {
     await db.execute('CREATE TABLE used_mails(message_id TEXT PRIMARY KEY, mail_at INTEGER NOT NULL)');
     await db.execute('CREATE INDEX idx_used_mails_at ON used_mails(mail_at)');
-    await db.execute('CREATE TABLE mail_senders(address TEXT PRIMARY KEY)');
+    await db.execute('CREATE TABLE mail_lists(list TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(list, value))');
   }
 
   static Future<void> _addV4Columns(DatabaseExecutor db) =>
@@ -395,18 +395,18 @@ class SqfliteRepository implements BudgetRepository {
       _db.delete('used_mails', where: 'mail_at < ?', whereArgs: [floor.millisecondsSinceEpoch]);
 
   @override
-  Future<List<String>> mailSenders() async =>
-      [for (final r in await _db.query('mail_senders', orderBy: 'address')) r['address'] as String];
+  Future<List<String>> mailList(MailList list) async => [
+        for (final r in await _db.query('mail_lists', where: 'list = ?', whereArgs: [list.name], orderBy: 'value'))
+          r['value'] as String,
+      ];
 
   @override
-  Future<void> setMailSender(String address, bool on) async {
-    final a = address.trim().toLowerCase();
-    if (on) {
-      await _db.insert('mail_senders', {'address': a}, conflictAlgorithm: ConflictAlgorithm.ignore);
-    } else {
-      await _db.delete('mail_senders', where: 'address = ?', whereArgs: [a]);
-    }
-  }
+  Future<void> setMailList(MailList list, List<String> values) => _db.transaction((txn) async {
+        await txn.delete('mail_lists', where: 'list = ?', whereArgs: [list.name]);
+        for (final v in {for (final v in values) v.trim().toLowerCase()}.where((v) => v.isNotEmpty)) {
+          await txn.insert('mail_lists', {'list': list.name, 'value': v});
+        }
+      });
 
   // ---- backup ----
 
@@ -426,7 +426,7 @@ class SqfliteRepository implements BudgetRepository {
           noSpend: {for (final r in await txn.query('no_spend')) r['day'] as int},
           settings: {
             for (final r in await txn.query('settings'))
-              if (r['key'] != MailRetention.floorKey) r['key'] as String: r['value'] as int, // device state, not data
+              if (!MailSettings.deviceState.contains(r['key'])) r['key'] as String: r['value'] as int, // device state, not data
           },
         );
       });
@@ -458,7 +458,7 @@ class SqfliteRepository implements BudgetRepository {
           batch.insert('no_spend', {'day': d});
         }
         for (final kv in s.settings.entries) {
-          if (kv.key == MailRetention.floorKey) continue;
+          if (MailSettings.deviceState.contains(kv.key)) continue;
           batch.insert('settings', {'key': kv.key, 'value': kv.value});
         }
         batch.insert('settings', {'key': MailRetention.floorKey, 'value': DateTime.now().millisecondsSinceEpoch});
