@@ -58,6 +58,12 @@ class AlertSenders {
   ];
 }
 
+/// A mail from a sender we don't know yet (found by wording, not by address) counts
+/// only if it carries a UPI reference or UPI ID, so shop receipts and order mails that
+/// say "paid ₹500" stay out. [known] holds lower-case addresses.
+bool isTrustedEvidence(PaymentEvidence ev, Set<String> known) =>
+    known.contains(ev.sender) || ev.upiRef != null || ev.vpa != null;
+
 /// Reads UPI alerts from Indian banks. Deliberately strict: a mail becomes evidence
 /// only when it names a rupee amount AND says money was debited, credited, or that a
 /// payment failed. OTPs, offers and statements are skipped.
@@ -158,7 +164,8 @@ bool vpaMatches(String? known, String? fromMail) {
   if (known == null || fromMail == null) return false;
   final k = known.toLowerCase(), m = fromMail.toLowerCase();
   if (!m.contains('*')) return k == m;
-  final (kl, kh) = _split(k), (ml, mh) = _split(m);
+  final (kl, kh) = _split(k);
+  final (ml, mh) = _split(m);
   if (kh != mh) return false;
   final visible = ml.replaceFirst(RegExp(r'^\*+'), '');
   return visible.length >= 3 && kl.endsWith(visible) && kl.length > visible.length;

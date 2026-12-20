@@ -7,18 +7,50 @@ listener remains the better primary signal and can feed the same `Reconciler` la
 
 ~~Owner decision (2026-12-19): no email.~~ (superseded)
 
-## What was built (2026-12-20)
+## Reconcile v2 design (owner-approved 2026-12-20)
 
-| Layer | File | What |
-|---|---|---|
-| Model | `lib/models/reconcile/payment_email.dart` | `PaymentEmailParser`: bank/UPI debit alerts → `PaymentEvidence` (paise, payee, VPA, 12-digit ref, success/failed). Skips credits, OTPs, offers. |
-| Model | `lib/models/reconcile/reconciler.dart` | `Reconciler`: rules in "Reconcile screen" below; one mail serves one payment; two same-amount same-payee payments are never guessed. |
-| Data | `lib/data/gmail_source.dart` | `GmailSource`: google_sign_in 7 + Gmail REST, read-only, on the phone; nothing stored. |
-| Controller | `lib/controllers/reconcile_controller.dart` | Scan window: oldest pending −2 min (max 30 days) → now. Auto knock-offs call `markPaid` with the bank ref. |
-| View | `lib/views/reconcile_view.dart` | Connect / Check now / Disconnect; per payment "It was paid" / "It failed". Home pending card → "Reconcile". |
+**When it checks.** On return to the app (after paying in the UPI app) when something is
+pending, and when Reconcile opens; at most once per 2 minutes. Android cannot reliably run a
+job exactly 5 minutes later in the background, so "check on return" replaces a timer.
 
-Payment time comes from the pending entry's ref `BT<µs>` (entries store only a day).
-`INTERNET` permission added to the release manifest (Gmail only).
+**Gmail query.** `{from:<known senders> debited credited} after:<epoch> before:<epoch>`
+(epoch seconds keep the window exact; plain dates mean midnight Pacific). Built-in senders:
+`alerts@hdfcbank.bank.in`, `alerts@hdfcbank.net`, `alerts@axis.bank.in`, `alerts@axisbank.com`
+(only these were verifiable). Other banks are **learned**: a sender is saved when a mail from
+it is used. A mail from an unknown sender counts only with a UPI ref or UPI ID (keeps shop
+and order mails out).
+
+**Matching** (`lib/models/reconcile/reconciler.dart`):
+* same amount in paise; mail received −2 to +30 min from pay time (pay time = the entry's app
+  ref `BT<µs>`, `Entry.paidAt`); day-only entries match on the day but auto-confirm only by ref;
+* auto knock-off: amount + time + (UPI ref, or UPI ID from the scanned QR matched against the
+  mail's possibly masked ID — `*********rge2@okpayaxis` ↔ `euronetrecharge2@okpayaxis`: same
+  handle, visible tail ≥3 chars — or payee name similarity);
+* amount + time only → one-tap confirm; failed mail → suggestion only;
+* same-amount payments to the same payee form a group: paired in time order only when the
+  group has as many mails as payments; otherwise nothing is guessed.
+
+**No duplicate knock-off.** Every used mail id is stored (`used_mails`) and never used again.
+Owner's example: two ₹50 payments; mail 1 confirmed payment 1, so it can never confirm
+payment 2 in any later check.
+
+**Unknown tab.** Successful debit/credit mails of the last 7 days that no saved entry explains
+(same direction + amount on the same day or the day before, or same ref; one entry explains
+one mail; a split payment counts as one debit; a bulk batch as one transaction). Debit →
+expense category; credit → income source **or** repayment from a person (new person allowed);
+or Ignore. Rebuilt from Gmail on every check; nothing about it is stored.
+
+**Storage (schema v7).** Only `used_mails(message_id, mail_at)` — the mail's own received
+date — and `mail_senders(address)`. No mail text, ever. **3-month rule**
+(`MailRetention`): keep ids of the current month + 3 previous months; when a month drops out its
+ids are deleted and the scan floor (`settings: reconcile.floor`) moves to the start of the
+oldest kept month; Gmail is never searched before the floor. A backup restore clears
+`used_mails` and sets the floor to now; the floor is device state and is not exported.
+
+**Parser** (`lib/models/reconcile/payment_email.dart`) handles HDFC's current debit layout
+(owner's real mail: masked VPA, payee in brackets, 8-digit ref `00296114` with leading zeros),
+the legacy layout, the HTML credit layout ("Sender: NAME (VPA: …)"), refs of 6–22 digits,
+skips ₹1–2 verification credits, OTPs, offers.
 
 ### Setup the owner must do (not possible from code)
 
@@ -31,16 +63,18 @@ Payment time comes from the pending entry's ref `BT<µs>` (entries store only a 
 5. Before a public release: Google verification of the restricted scope + yearly CASA assessment,
    privacy policy, Play Data safety form (email read on device, not shared). [cost not verified]
 
+### Research (2026-12-20, sources in the session report)
+
+* Only HDFC and Axis alert senders are publicly verifiable; RBI's `.bank.in` move changed
+  sender domains in different shapes, so senders are learned, not guessed.
+* From Jan 2027 HDFC, ICICI, Canara stop SMS for small UPI amounts; email becomes the record.
+* No public failed-UPI email template was found; refunds arrive as normal credits.
+
 ### Not verified yet
 
-* Parser wording is tested on synthetic alerts modelled on HDFC-style text, not real mails from
-  each bank. Collect redacted real samples (HDFC, SBI, ICICI, Axis, Indian Bank, GPay/PhonePe/Paytm)
-  and add them to `test/reconcile_test.dart`.
+* Only one real mail (HDFC debit). Collect redacted real samples (SBI, ICICI, Axis, Canara,
+  Indian Bank, HDFC credit) and add them to `test/reconcile_test.dart`.
 * Not run on a phone: Google sign-in needs the Cloud setup above.
-
-Owner's idea: instead of asking "Did the payment go through?", read each payment's email (Gmail)
-by time and rupees; a separate Reconcile screen shows paid / failed / cancelled; a confirmed
-match is knocked off automatically, the rest reconciled by hand.
 
 ## Gmail scraping: problems found
 

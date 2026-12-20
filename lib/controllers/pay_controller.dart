@@ -200,7 +200,7 @@ class PayController extends ChangeNotifier {
     }
     busy = true;
     final p = payee!, total = amount!;
-    final ref = 'BT${app.clock().microsecondsSinceEpoch}';
+    final ref = Entry.appRef(app.clock());
     stage = PayStage.paying;
     message = null;
     notifyListeners();

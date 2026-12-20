@@ -337,6 +337,24 @@ ButtonStyle get segmentedStyle => SegmentedButton.styleFrom(
   side: BorderSide(color: AppColors.outline),
 );
 
+/// The app's tab strip (Insights, Reconcile). [controller] null → DefaultTabController.
+class AppTabBar extends StatelessWidget {
+  final List<Widget> tabs;
+  final TabController? controller;
+  const AppTabBar({super.key, required this.tabs, this.controller});
+  @override
+  Widget build(BuildContext context) => TabBar(
+        controller: controller,
+        labelColor: AppColors.text,
+        unselectedLabelColor: AppColors.muted,
+        indicatorColor: AppColors.accent,
+        dividerColor: AppColors.hairline,
+        labelStyle: AppText.rowLabel.copyWith(fontWeight: FontWeight.w600),
+        unselectedLabelStyle: AppText.rowLabel,
+        tabs: tabs,
+      );
+}
+
 /// Shows a snackbar (one helper for feedback messages).
 void toast(BuildContext context, String message) =>
     ScaffoldMessenger.of(context)..hideCurrentSnackBar()..showSnackBar(SnackBar(content: Text(message)));

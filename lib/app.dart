@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import 'controllers/app_controller.dart';
 import 'controllers/lock_controller.dart';
 import 'controllers/nav_controller.dart';
+import 'controllers/reconcile_controller.dart';
 import 'controllers/reminder_controller.dart';
 import 'controllers/spend_alert_controller.dart';
 import 'core/theme.dart';
@@ -53,6 +54,7 @@ class _BudgetAppState extends State<BudgetApp> with WidgetsBindingObserver {
         lock?.onResume();
         context.read<ReminderController?>()?.onResume();
         context.read<SpendAlertController?>()?.onResume();
+        context.read<ReconcileController?>()?.onResume(); // back from the UPI app: check bank mail
       case AppLifecycleState.hidden || AppLifecycleState.paused:
         lock?.onBackground();
       case _:

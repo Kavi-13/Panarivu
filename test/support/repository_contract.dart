@@ -599,19 +599,29 @@ void repositoryContract(Future<BudgetRepository> Function() open) {
     });
   });
 
-  group('Reconcile mail links and senders', () {
+  group('Reconcile used mails and senders', () {
     final at = DateTime(2026, 12, 19, 9, 30);
-    test('a used mail is remembered; the first link wins', () async {
+    test('a used mail is remembered; recording it twice is harmless', () async {
       expect(await repo.usedMailIds(['a', 'b']), isEmpty);
-      await repo.addMailLinks([MailLink(messageId: 'a', entryId: 1, action: MailAction.matched, at: at)]);
-      await repo.addMailLinks([MailLink(messageId: 'a', entryId: 2, action: MailAction.created, at: at)]); // ignored, no throw
+      await repo.addUsedMails([UsedMail('a', at)]);
+      await repo.addUsedMails([UsedMail('a', at)]);
       expect(await repo.usedMailIds(['a', 'b']), {'a'});
     });
 
-    test('restore clears mail links so mails are looked at again', () async {
-      await repo.addMailLinks([MailLink(messageId: 'a', action: MailAction.ignored, at: at)]);
-      await repo.importAll(BackupSnapshot(schema: dataSchemaVersion, exportedAt: DateTime(2026)));
+    test('ids of mails before the floor are deleted', () async {
+      await repo.addUsedMails([UsedMail('sep', DateTime(2026, 9, 30, 23)), UsedMail('oct', DateTime(2026, 10, 1))]);
+      await repo.deleteUsedMailsBefore(DateTime(2026, 10, 1));
+      expect(await repo.usedMailIds(['sep', 'oct']), {'oct'});
+    });
+
+    test('restore clears used mails, moves the floor to now, and the floor is never exported', () async {
+      await repo.addUsedMails([UsedMail('a', at)]);
+      await repo.setInt(MailRetention.floorKey, 1);
+      expect((await repo.exportAll()).settings.containsKey(MailRetention.floorKey), isFalse);
+      final before = DateTime.now().millisecondsSinceEpoch;
+      await repo.importAll(BackupSnapshot(schema: dataSchemaVersion, exportedAt: DateTime(2026), settings: {MailRetention.floorKey: 5}));
       expect(await repo.usedMailIds(['a']), isEmpty);
+      expect(await repo.getInt(MailRetention.floorKey), greaterThanOrEqualTo(before));
     });
 
     test('senders are stored lower case, added and removed', () async {

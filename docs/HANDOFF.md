@@ -52,8 +52,8 @@ secrets), README with marketing, team brief (`docs/marketing/team-brief/`), prod
 ## Open with the owner
 
 * Merge the PR for this branch; add CI signing secrets.
-* Payment confirmation: **2026-12-20 owner reversed to Gmail OAuth.** Reconcile screen + Gmail
-  source built in commit 1560b14 (not released). Needs Google Cloud setup and real
-  mail samples: see `docs/design/reconcile-notes.md`. Notification listener can feed the same
-  `Reconciler` later.
+* Payment confirmation: **Gmail Reconcile v2** (owner-approved design, 2026-12-20): two tabs
+  (To confirm / Unknown), no duplicate knock-off via used-mail ids, 3-month rule, schema **v7**
+  (`used_mails`, `mail_senders`). **Goals slice S2 now needs schema v8.** Needs Google Cloud setup
+  + real mail samples: `docs/design/reconcile-notes.md`.
 * SMS research: `docs/research_sms_and_statement_import.md`.

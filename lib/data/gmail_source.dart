@@ -22,8 +22,12 @@ abstract class PaymentEmailSource {
   /// Forgets the account and revokes access.
   Future<void> disconnect();
 
-  /// Payment-looking mails received between [from] and [to], newest first, at most [max].
-  Future<List<RawEmail>> fetch(DateTime from, DateTime to, {int max = 60});
+  /// Ids of mails received in [from, to] that are from one of [senders] or talk about
+  /// money debited/credited, newest first, at most [max]. One cheap call per 100 ids.
+  Future<List<String>> listIds(DateTime from, DateTime to, List<String> senders, {int max = 300});
+
+  /// One full message.
+  Future<RawEmail> get(String id);
 }
 
 class GmailNotConnected implements Exception {
@@ -44,8 +48,13 @@ class GmailSource implements PaymentEmailSource {
   static const _clientId = String.fromEnvironment('GMAIL_WEB_CLIENT_ID');
   static const _api = 'https://gmail.googleapis.com/gmail/v1/users/me';
 
-  // Narrow the search on Google's side: only mails that talk about money leaving.
-  static const _query = '(debited OR paid OR "payment of" OR "transaction" OR UPI) (Rs OR INR OR ₹) -category:promotions';
+  /// Gmail search for [senders] OR alert wording, in [from, to]. Epoch seconds keep the
+  /// window exact (plain dates mean midnight Pacific time; Gmail API filtering guide).
+  static String query(DateTime from, DateTime to, List<String> senders) {
+    final terms = [for (final s in senders) 'from:$s', 'debited', 'credited'];
+    return '{${terms.join(' ')}} after:${from.millisecondsSinceEpoch ~/ 1000} '
+        'before:${to.millisecondsSinceEpoch ~/ 1000 + 1} -category:promotions -category:social';
+  }
 
   GmailSource({http.Client? client}) : _http = client ?? http.Client();
 
@@ -109,17 +118,24 @@ class GmailSource implements PaymentEmailSource {
   }
 
   @override
-  Future<List<RawEmail>> fetch(DateTime from, DateTime to, {int max = 60}) async {
+  Future<List<String>> listIds(DateTime from, DateTime to, List<String> senders, {int max = 300}) async {
     final h = await _headers();
-    final q = '$_query after:${from.millisecondsSinceEpoch ~/ 1000} before:${to.millisecondsSinceEpoch ~/ 1000 + 1}';
-    final list = await _get('messages', h, {'q': q, 'maxResults': '$max'});
-    final ids = [for (final m in (list['messages'] as List? ?? const [])) (m as Map)['id'] as String];
-    final out = <RawEmail>[];
-    for (final id in ids) {
-      out.add(decodeMessage(await _get('messages/$id', h, {'format': 'full'})));
-    }
-    return out;
+    final ids = <String>[];
+    String? page;
+    do {
+      final res = await _get('messages', h, {
+        'q': query(from, to, senders),
+        'maxResults': '${(max - ids.length).clamp(1, 100)}',
+        'pageToken': ?page,
+      });
+      ids.addAll([for (final m in (res['messages'] as List? ?? const [])) (m as Map)['id'] as String]);
+      page = res['nextPageToken'] as String?;
+    } while (page != null && ids.length < max);
+    return ids;
   }
+
+  @override
+  Future<RawEmail> get(String id) async => decodeMessage(await _get('messages/$id', await _headers(), {'format': 'full'}));
 
   /// Gmail API message JSON → [RawEmail]. Prefers text/plain; falls back to HTML
   /// with tags stripped. Public for tests.
@@ -161,7 +177,10 @@ class GmailSource implements PaymentEmailSource {
 
   static String stripHtml(String s) => s
       .replaceAll(RegExp(r'<(script|style)[^>]*>.*?</\1>', caseSensitive: false, dotAll: true), ' ')
+      .replaceAll(RegExp(r'<br\s*/?>|</p>|</div>|</tr>', caseSensitive: false), '\n')
       .replaceAll(RegExp(r'<[^>]+>'), ' ')
+      .replaceAll('&#39;', "'")
+      .replaceAll('&quot;', '"')
       .replaceAll('&nbsp;', ' ')
       .replaceAll('&amp;', '&')
       .replaceAll('&#8377;', '₹')

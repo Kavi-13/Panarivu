@@ -5,6 +5,8 @@ import '../models/insights.dart';
 import '../models/month_headline.dart';
 import '../models/ledger.dart';
 import '../models/mindset/score.dart';
+import '../models/reconcile/payment_email.dart';
+import '../models/reconcile/reconciler.dart';
 import 'app_controller.dart';
 import 'bulk_entry_controller.dart';
 
@@ -497,4 +499,32 @@ extension ScoreComponentView on ScoreComponent {
 extension MindsetViewModel on AppController {
   /// A1–A13 in spec order (the score, A14, has its own card).
   List<MetricResult> get mindsetChecks => mindset.all.where((r) => r.metric != MindsetMetric.wealthScore).toList();
+}
+
+// ---------- Reconcile ----------
+
+extension PendingPaymentView on PendingPayment {
+  String get title => '${payee ?? 'Payment'} · ${inr(totalPaise)}';
+  String get when => paidAt != null ? '${dayShort.format(paidAt!)}, ${timeShort.format(paidAt!)}' : dayShort.format(day);
+}
+
+extension ReconcileResultView on ReconcileResult {
+  /// Why this card is shown, plus the mail that backs it.
+  String hint({required bool connected}) {
+    final why = switch (verdict) {
+      Verdict.autoPaid => 'Confirmed by a bank mail.',
+      Verdict.confirmPaid => 'A bank mail matches the amount and time.',
+      Verdict.looksFailed => 'A bank mail says this payment failed.',
+      Verdict.noEvidence => connected ? 'No matching bank mail yet.' : 'Did it go through?',
+    };
+    final ev = evidence;
+    return ev == null ? why : '$why ${ev.party == null ? '' : '${ev.party} · '}${ev.line}';
+  }
+}
+
+extension PaymentEvidenceView on PaymentEvidence {
+  String get title => '${isDebit ? 'Paid' : 'Received'} ${inr(amountPaise)}${party == null ? '' : ' · $party'}';
+  String? get party => payee ?? vpa;
+  String get line =>
+      '${sender.split('@').last} · ${dayShort.format(at)}, ${timeShort.format(at)}${upiRef == null ? '' : ' · ref $upiRef'}';
 }

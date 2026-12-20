@@ -61,6 +61,22 @@ class Entry {
 
   bool get isBulk => batchId != null;
 
+  /// Pay & log saves a payment with the app's own ref `BT<µs since epoch>` before the
+  /// UPI app opens; this builds it, so the exact pay time is never lost (entries keep a day).
+  static String appRef(DateTime at) => '$_appRefPrefix${at.microsecondsSinceEpoch}';
+  static const _appRefPrefix = 'BT';
+
+  /// When the payment was made, if it went through Pay & log (null otherwise).
+  DateTime? get paidAt {
+    final r = upiRef;
+    if (r == null || !r.startsWith(_appRefPrefix)) return null;
+    final us = int.tryParse(r.substring(_appRefPrefix.length));
+    return us == null ? null : DateTime.fromMicrosecondsSinceEpoch(us);
+  }
+
+  /// The bank's UPI reference (null while only the app's own ref is known).
+  String? get bankRef => upiRef == null || paidAt != null ? null : upiRef;
+
   bool get isSplit => splitGroup != null;
 
   Entry copyWith({int? id, int? personId, String? category, int? amountPaise, bool? pending, int? splitGroup,

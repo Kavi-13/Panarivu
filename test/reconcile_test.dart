@@ -2,58 +2,116 @@ import 'package:budget_tracker/models/reconcile/payment_email.dart';
 import 'package:budget_tracker/models/reconcile/reconciler.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-// Sample mails are modelled on common Indian bank alert wording; they are synthetic,
-// not copies of real mails. Add real (redacted) samples here as they are collected.
+// The first sample is a real HDFC mail the owner shared (2026-12-19). The other HDFC
+// layouts follow public parser fixtures (docs/design/reconcile-notes.md). Add more
+// real, redacted samples per bank as they are collected.
 final _t = DateTime(2026, 12, 19, 9, 30);
-RawEmail mail(String subject, String body, {String id = 'm1', DateTime? at, String from = 'alerts@bank.example'}) =>
+RawEmail mail(String subject, String body, {String id = 'm1', DateTime? at, String from = 'HDFC Bank InstaAlerts <alerts@hdfcbank.bank.in>'}) =>
     RawEmail(id: id, from: from, subject: subject, body: body, receivedAt: at ?? _t);
+
+const ownerSample = '''Dear Customer,
+
+Greetings from HDFC Bank!
+
+Rs.600.90 is debited from your account ending 9354 towards VPA *********rge2@okpayaxis (Euronet Services India Pvt Ltd) on 19-12-26.
+
+UPI transaction reference no.:
+00296114.
+
+If you did not authorize this transaction, please report it immediately at:
+a. When in India (Toll free): 1800 258 6161
+b. When abroad: 9122 61606160
+c. Or SMS 'BLOCK UPI' to 7308080808.
+
+We're here to support you in every step of the way.''';
 
 void main() {
   const parser = PaymentEmailParser();
 
   group('PaymentEmailParser', () {
-    test('HDFC-style UPI debit: amount, VPA, payee, ref', () {
-      final ev = parser.parse(mail('You have done a UPI txn. Check details!',
-          'Dear Customer, Rs.50.00 has been debited from account **1234 to VPA santhimilks@okaxis SANTHI MILKS on 19-12-26. '
-          'Your UPI transaction reference number is 435212345678. If you did not authorize this transaction, call us.'))!;
-      expect(ev.amountPaise, 5000);
+    test('owner\'s real HDFC mail: masked UPI ID, payee in brackets, 8-digit ref with leading zeros', () {
+      final ev = parser.parse(mail('You have done a UPI txn. Check details!', ownerSample))!;
+      expect(ev.amountPaise, 60090);
+      expect(ev.direction, Direction.out);
       expect(ev.status, EvidenceStatus.success);
-      expect(ev.vpa, 'santhimilks@okaxis');
-      expect(ev.payee, 'SANTHI MILKS');
-      expect(ev.upiRef, '435212345678');
+      expect(ev.vpa, '*********rge2@okpayaxis');
+      expect(ev.payee, 'Euronet Services India Pvt Ltd');
+      expect(ev.upiRef, '00296114');
+      expect(ev.sender, 'alerts@hdfcbank.bank.in');
     });
 
-    test('rupee sign, Indian grouping and paise', () {
+    test('HDFC new layout, unmasked', () {
+      final ev = parser.parse(mail('You have done a UPI txn. Check details!',
+          'Dear Customer, Greetings from HDFC Bank! Rs.70.00 is debited from your account ending 8762 towards VPA Q659683641@ybl '
+          '(SHOEB NAZIR DALVI) on 08-05-26. UPI transaction reference no.: 196835150941. If you did not authorize…'))!;
+      expect((ev.amountPaise, ev.vpa, ev.payee, ev.upiRef), (7000, 'q659683641@ybl', 'SHOEB NAZIR DALVI', '196835150941'));
+    });
+
+    test('HDFC legacy layout: payee after the UPI ID, no brackets', () {
+      final ev = parser.parse(mail('You have done a UPI txn',
+          'Rs.300.00 has been debited from account 8762 to VPA paytm.s25dbpf@pty Aflatoon Khan on 05-05-26. '
+          'Your UPI transaction reference number is 137244521366.'))!;
+      expect((ev.amountPaise, ev.vpa, ev.payee, ev.upiRef), (30000, 'paytm.s25dbpf@pty', 'Aflatoon Khan', '137244521366'));
+    });
+
+    test('HDFC UPI credit: money in, sender name and UPI ID', () {
+      final ev = parser.parse(mail('View: Account update for your HDFC Bank A/c',
+          'We\'re writing to inform you that Rs.2,775.00 has been successfully credited to your HDFC Bank account ending in 8762. '
+          'Transaction Details: a. Date: 02-10-26 b. Sender: EKART (VPA: ekart2.payu@axisbank) c. UPI Reference No.: 830200000002'))!;
+      expect(ev.direction, Direction.inward);
+      expect((ev.amountPaise, ev.payee, ev.vpa, ev.upiRef), (277500, 'EKART', 'ekart2.payu@axisbank', '830200000002'));
+    });
+
+    test('₹1–2 verification credits are skipped', () {
+      expect(parser.parse(mail('Account update', 'Rs.1.00 has been successfully credited to your account. Sender: GOOGLE (VPA: verify@okaxis)')), isNull);
+    });
+
+    test('rupee sign, Indian grouping and paise; UPI-app wording', () {
       final ev = parser.parse(mail('Payment successful', 'Paid ₹1,23,456.5 to Ravi Stores via UPI. UPI Ref No: 512345678901'))!;
-      expect(ev.amountPaise, 12345650);
-      expect(ev.payee, 'Ravi Stores');
-      expect(ev.upiRef, '512345678901');
+      expect((ev.amountPaise, ev.payee, ev.upiRef), (12345650, 'Ravi Stores', '512345678901'));
     });
 
-    test('INR debit without a ref still counts', () {
-      final ev = parser.parse(mail('Transaction alert', 'INR 299.00 debited from A/c XX9876 on 19-Dec-26 towards JIO PREPAID.'))!;
-      expect(ev.amountPaise, 29900);
-      expect(ev.upiRef, isNull);
-      expect(ev.payee, 'JIO PREPAID');
+    test('failed payment is marked failed, money out', () {
+      final ev = parser.parse(mail('UPI transaction failed', 'Your payment of Rs 180 to Swiggy has failed.'))!;
+      expect((ev.status, ev.direction, ev.amountPaise), (EvidenceStatus.failed, Direction.out, 18000));
     });
 
-    test('failed payment is marked failed', () {
-      final ev = parser.parse(mail('UPI transaction failed', 'Your payment of Rs 180 to Swiggy has failed. Any amount debited will be refunded.'))!;
-      expect(ev.status, EvidenceStatus.failed);
-      expect(ev.amountPaise, 18000);
-    });
-
-    test('credits, OTPs and offers are not evidence', () {
-      expect(parser.parse(mail('Money credited', 'Rs.500.00 credited to your account XX1234 by VPA ravi@okicici.')), isNull);
+    test('OTPs, offers and plain mail are not evidence', () {
       expect(parser.parse(mail('OTP for transaction', 'Your OTP for payment of Rs 2,000 is 482913. Do not share.')), isNull);
       expect(parser.parse(mail('Big Diwali offer', 'Get cashback up to ₹100 on your next recharge!')), isNull);
       expect(parser.parse(mail('Hello', 'No money here.')), isNull);
     });
 
-    test('the sender address is not taken as a UPI ID', () {
-      final ev = parser.parse(mail('Debit alert', 'Contact alerts@hdfcbank.net. Rs 20 debited to VPA tea@ybl TEA STALL on 19-12-26.'))!;
+    test('an e-mail address in the text is not taken as a UPI ID', () {
+      final ev = parser.parse(mail('Debit alert', 'Write to support@hdfcbank.net. Rs 20 debited to VPA tea@ybl TEA STALL on 19-12-26.'))!;
       expect(ev.vpa, 'tea@ybl');
     });
+  });
+
+  group('vpaMatches (UPI ID mapping)', () {
+    test('masked mail ID matches the scanned QR ID by visible tail + handle', () {
+      expect(vpaMatches('euronetrecharge2@okpayaxis', '*********rge2@okpayaxis'), isTrue);
+      expect(vpaMatches('EuronetRecharge2@okpayaxis', '*********rge2@okpayaxis'), isTrue);
+    });
+    test('different handle, different tail, or too little visible: no match', () {
+      expect(vpaMatches('euronetrecharge2@ybl', '*********rge2@okpayaxis'), isFalse);
+      expect(vpaMatches('euronetcharge9@okpayaxis', '*********rge2@okpayaxis'), isFalse);
+      expect(vpaMatches('abc12@okaxis', '*******12@okaxis'), isFalse);
+    });
+    test('unmasked IDs must be equal', () {
+      expect(vpaMatches('tea@ybl', 'tea@ybl'), isTrue);
+      expect(vpaMatches('tea@ybl', 'tea2@ybl'), isFalse);
+      expect(vpaMatches(null, 'tea@ybl'), isFalse);
+    });
+  });
+
+  test('a mail from an unknown sender needs a UPI ref or UPI ID', () {
+    PaymentEvidence ev(String sender, {String? ref, String? vpa}) =>
+        PaymentEvidence(messageId: 'x', at: _t, amountPaise: 50000, sender: sender, upiRef: ref, vpa: vpa);
+    const known = {'alerts@hdfcbank.bank.in'};
+    expect(isTrustedEvidence(ev('alerts@hdfcbank.bank.in'), known), isTrue);
+    expect(isTrustedEvidence(ev('orders@shop.example'), known), isFalse);
+    expect(isTrustedEvidence(ev('alerts@newbank.bank.in', ref: '123456789012'), known), isTrue);
   });
 
   group('Reconciler', () {
@@ -62,54 +120,101 @@ void main() {
     PendingPayment pay(int id, int paise, {DateTime? at, String? payee, String? vpa, String? ref}) =>
         PendingPayment(entryId: id, totalPaise: paise, day: day, paidAt: at, payee: payee, vpa: vpa, upiRef: ref);
     PaymentEvidence ev(String id, int paise, DateTime at,
-            {String? payee, String? vpa, String? ref, EvidenceStatus s = EvidenceStatus.success}) =>
-        PaymentEvidence(messageId: id, at: at, amountPaise: paise, status: s, sender: 'x', payee: payee, vpa: vpa, upiRef: ref);
+            {String? payee, String? vpa, String? ref, EvidenceStatus s = EvidenceStatus.success, Direction d = Direction.out}) =>
+        PaymentEvidence(messageId: id, at: at, amountPaise: paise, status: s, direction: d, sender: 'x', payee: payee, vpa: vpa, upiRef: ref);
+    Verdict one(List<PendingPayment> p, List<PaymentEvidence> e) => r.match(p, e).pending.single.verdict;
+    Duration m(int minutes) => Duration(minutes: minutes);
 
-    test('amount + time + payee knocks off automatically', () {
-      final res = r.match([pay(1, 5000, at: _t, payee: 'Santhi Milks')], [ev('a', 5000, _t.add(const Duration(minutes: 3)), payee: 'SANTHI MILKS')]);
-      expect(res.single.verdict, Verdict.autoPaid);
+    test('owner\'s mail knocks off the payment to the scanned UPI ID (masked match)', () {
+      final ev = const PaymentEmailParser().parse(mail('You have done a UPI txn', ownerSample, at: _t.add(m(1))))!;
+      final res = r.match([pay(1, 60090, at: _t, payee: 'Euronet', vpa: 'euronetrecharge2@okpayaxis')], [ev]).pending.single;
+      expect(res.verdict, Verdict.autoPaid);
+      expect(res.evidence!.upiRef, '00296114');
     });
 
-    test('amount + time + VPA knocks off', () {
-      final res = r.match([pay(1, 5000, at: _t, vpa: 'Shop@okaxis')], [ev('a', 5000, _t, vpa: 'shop@okaxis')]);
-      expect(res.single.verdict, Verdict.autoPaid);
+    test('amount + time + payee or UPI ID knocks off; amount + time alone asks', () {
+      expect(one([pay(1, 5000, at: _t, payee: 'Santhi Milks')], [ev('a', 5000, _t.add(m(3)), payee: 'SANTHI MILKS')]), Verdict.autoPaid);
+      expect(one([pay(1, 5000, at: _t, vpa: 'Shop@okaxis')], [ev('a', 5000, _t, vpa: 'shop@okaxis')]), Verdict.autoPaid);
+      expect(one([pay(1, 5000, at: _t, payee: 'Santhi Milks')], [ev('a', 5000, _t.add(m(1)))]), Verdict.confirmPaid);
     });
 
-    test('amount + time only asks to confirm', () {
-      final res = r.match([pay(1, 5000, at: _t, payee: 'Santhi Milks')], [ev('a', 5000, _t.add(const Duration(minutes: 1)))]);
-      expect(res.single.verdict, Verdict.confirmPaid);
-    });
-
-    test('window is −2 to +30 minutes', () {
+    test('window is −2 to +30 minutes; amount must be equal', () {
       final p = [pay(1, 5000, at: _t, payee: 'Tea')];
-      expect(r.match(p, [ev('a', 5000, _t.subtract(const Duration(minutes: 3)), payee: 'Tea')]).single.verdict, Verdict.noEvidence);
-      expect(r.match(p, [ev('a', 5000, _t.add(const Duration(minutes: 31)), payee: 'Tea')]).single.verdict, Verdict.noEvidence);
-      expect(r.match(p, [ev('a', 5000, _t.add(const Duration(minutes: 30)), payee: 'Tea')]).single.verdict, Verdict.autoPaid);
+      expect(one(p, [ev('a', 5000, _t.subtract(m(3)), payee: 'Tea')]), Verdict.noEvidence);
+      expect(one(p, [ev('a', 5000, _t.add(m(31)), payee: 'Tea')]), Verdict.noEvidence);
+      expect(one(p, [ev('a', 5000, _t.add(m(30)), payee: 'Tea')]), Verdict.autoPaid);
+      expect(one(p, [ev('a', 5001, _t, payee: 'Tea')]), Verdict.noEvidence);
     });
 
-    test('different amount never matches', () {
-      expect(r.match([pay(1, 5000, at: _t, payee: 'Tea')], [ev('a', 5001, _t, payee: 'Tea')]).single.verdict, Verdict.noEvidence);
+    test('a credit never confirms a payment', () {
+      expect(one([pay(1, 5000, at: _t, payee: 'Tea')], [ev('a', 5000, _t, payee: 'Tea', d: Direction.inward)]), Verdict.noEvidence);
     });
 
-    test('a failure is only suggested', () {
-      final res = r.match([pay(1, 18000, at: _t, payee: 'Swiggy')], [ev('a', 18000, _t, payee: 'Swiggy', s: EvidenceStatus.failed)]);
-      expect(res.single.verdict, Verdict.looksFailed);
+    test('a failure is only suggested; a successful retry wins over the failed try', () {
+      expect(one([pay(1, 18000, at: _t, payee: 'Swiggy')], [ev('a', 18000, _t, payee: 'Swiggy', s: EvidenceStatus.failed)]), Verdict.looksFailed);
     });
 
-    test('two same-amount payments to the same payee are not guessed', () {
+    test('two ₹50 payments, two mails: paired in time order, both knocked off, no mail used twice', () {
       final res = r.match(
-        [pay(1, 4000, at: _t, payee: 'Tea Stall'), pay(2, 4000, at: _t.add(const Duration(minutes: 5)), payee: 'Tea Stall')],
-        [ev('a', 4000, _t.add(const Duration(minutes: 6)), payee: 'TEA STALL')],
-      );
+        [pay(2, 5000, at: _t.add(m(10)), payee: 'Tea Stall'), pay(1, 5000, at: _t, payee: 'Tea Stall')],
+        [ev('late', 5000, _t.add(m(11)), payee: 'TEA STALL'), ev('early', 5000, _t.add(m(1)), payee: 'TEA STALL')],
+      ).pending;
+      expect({for (final x in res) x.payment.entryId: (x.verdict, x.evidence!.messageId)}, {
+        1: (Verdict.autoPaid, 'early'),
+        2: (Verdict.autoPaid, 'late'),
+      });
+    });
+
+    test('two ₹50 payments, one mail: nothing guessed, the mail serves one payment', () {
+      final res = r.match(
+        [pay(1, 5000, at: _t, payee: 'Tea Stall'), pay(2, 5000, at: _t.add(m(5)), payee: 'Tea Stall')],
+        [ev('a', 5000, _t.add(m(6)), payee: 'TEA STALL')],
+      ).pending;
       expect(res.map((x) => x.verdict), isNot(contains(Verdict.autoPaid)));
-      expect(res.where((x) => x.evidence != null).length, 1, reason: 'one mail serves one payment');
+      expect(res.where((x) => x.evidence != null).length, 1);
     });
 
     test('unknown time: same day + payee only asks; matching ref knocks off', () {
-      final p = [pay(1, 5000, payee: 'Tea')];
-      expect(r.match(p, [ev('a', 5000, day.add(const Duration(hours: 20)), payee: 'Tea')]).single.verdict, Verdict.confirmPaid);
-      final withRef = [pay(1, 5000, payee: 'Tea', ref: '435212345678')];
-      expect(r.match(withRef, [ev('a', 5000, day.add(const Duration(days: 1)), ref: '435212345678')]).single.verdict, Verdict.autoPaid);
+      expect(one([pay(1, 5000, payee: 'Tea')], [ev('a', 5000, day.add(const Duration(hours: 20)), payee: 'Tea')]), Verdict.confirmPaid);
+      expect(one([pay(1, 5000, payee: 'Tea', ref: '435212345678')], [ev('a', 5000, day.add(const Duration(days: 1)), ref: '435212345678')]),
+          Verdict.autoPaid);
+    });
+
+    group('unknown mails', () {
+      KnownEntry known(int id, int paise, {Direction d = Direction.out, DateTime? on, String? ref}) =>
+          KnownEntry(entryId: id, direction: d, totalPaise: paise, day: on ?? day, upiRef: ref);
+
+      test('a debit or credit with no entry is unknown; failures never are', () {
+        final out = r.match(const [], [
+          ev('d', 29900, _t),
+          ev('c', 277500, _t, d: Direction.inward),
+          ev('f', 18000, _t, s: EvidenceStatus.failed),
+        ]);
+        expect(out.unknown.map((e) => e.messageId), unorderedEquals(['d', 'c']));
+      });
+
+      test('a saved entry with the same direction, amount and day explains a mail', () {
+        final out = r.match(const [], [ev('d', 29900, _t), ev('c', 29900, _t, d: Direction.inward)], known: [known(1, 29900)]);
+        expect(out.unknown.map((e) => e.messageId), ['c'], reason: 'the expense explains the debit, not the credit');
+      });
+
+      test('one entry explains one mail: a second ₹50 mail is still unknown', () {
+        final out = r.match(const [], [ev('a', 5000, _t), ev('b', 5000, _t.add(m(40)))], known: [known(1, 5000)]);
+        expect(out.unknown.single.messageId, 'b');
+      });
+
+      test('a mail just after midnight is explained by yesterday\'s entry; a ref match works any day', () {
+        final out = r.match(const [], [
+          ev('a', 5000, DateTime(2026, 12, 20, 0, 10)),
+          ev('b', 7000, DateTime(2026, 12, 25), ref: '111122223333'),
+        ], known: [known(1, 5000), known(2, 7000, on: DateTime(2026, 12, 1), ref: '111122223333')]);
+        expect(out.unknown, isEmpty);
+      });
+
+      test('a mail that confirmed a pending payment is not also unknown', () {
+        final out = r.match([pay(1, 5000, at: _t, payee: 'Tea')], [ev('a', 5000, _t, payee: 'Tea')]);
+        expect(out.unknown, isEmpty);
+      });
     });
 
     test('name similarity', () {

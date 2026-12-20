@@ -7,6 +7,7 @@ import '../controllers/quick_entry_controller.dart' show PersonRef;
 import '../core/format.dart';
 import '../core/theme.dart';
 import '../models/entry.dart';
+import 'widgets/paid_failed_buttons.dart';
 import 'widgets/common.dart';
 import 'widgets/split_editor.dart';
 
@@ -102,7 +103,7 @@ class _ExpenseSheetState extends State<_ExpenseSheet> {
         Text('${dayShort.format(fromDayKey(e.day))} · ${e.category ?? 'Expense'}', style: AppText.small),
         Text(inr(total), style: AppText.cardTitle.copyWith(fontSize: 30)),
         Text([if (e.note.isNotEmpty) e.note, if (e.payee != null) e.payee!].join(' · ').ifEmpty('No note'), style: AppText.body),
-        if (e.upiRef != null && !e.upiRef!.startsWith('BT')) Text('UPI ref ${e.upiRef}', style: AppText.small),
+        if (e.bankRef != null) Text('UPI ref ${e.bankRef}', style: AppText.small),
         if (e.pending) ...[
           const SizedBox(height: AppSpace.md),
           AppCard(
@@ -111,17 +112,10 @@ class _ExpenseSheetState extends State<_ExpenseSheet> {
               const SizedBox(height: AppSpace.xs),
               Text('The UPI app didn’t say if this went through. Check the app or your bank SMS.', style: AppText.small),
               const SizedBox(height: AppSpace.md),
-              Row(children: [
-                Expanded(child: FilledButton(onPressed: _busy ? null : () => _run(() => app.markPaid(app.paymentOf(e)), 'Confirmed as paid'), child: const Text('It was paid'))),
-                const SizedBox(width: AppSpace.sm),
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: _busy ? null : () => _run(() => app.removeEntries(app.paymentOf(e)), 'Removed. Nothing was saved.'),
-                    style: OutlinedButton.styleFrom(foregroundColor: AppColors.expense),
-                    child: const Text('It failed'),
-                  ),
-                ),
-              ]),
+              PaidFailedButtons(
+                onPaid: _busy ? null : () => _run(() => app.markPaid(app.paymentOf(e)), 'Confirmed as paid'),
+                onFailed: _busy ? null : () => _run(() => app.removeEntries(app.paymentOf(e)), 'Removed. Nothing was saved.'),
+              ),
             ]),
           ),
         ],

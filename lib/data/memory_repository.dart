@@ -192,18 +192,21 @@ class MemoryRepository implements BudgetRepository {
   Future<void> setInt(String key, int value) async => _settings[key] = value;
 
   // ---- Reconcile (Gmail) ----
-  final _mailLinks = <String, MailLink>{};
+  final _usedMails = <String, DateTime>{};
   final _mailSenders = <String>{};
 
   @override
-  Future<Set<String>> usedMailIds(Iterable<String> messageIds) async => messageIds.where(_mailLinks.containsKey).toSet();
+  Future<Set<String>> usedMailIds(Iterable<String> messageIds) async => messageIds.where(_usedMails.containsKey).toSet();
 
   @override
-  Future<void> addMailLinks(List<MailLink> links) async {
-    for (final l in links) {
-      _mailLinks.putIfAbsent(l.messageId, () => l);
+  Future<void> addUsedMails(List<UsedMail> mails) async {
+    for (final m in mails) {
+      _usedMails.putIfAbsent(m.messageId, () => m.mailAt);
     }
   }
+
+  @override
+  Future<void> deleteUsedMailsBefore(DateTime floor) async => _usedMails.removeWhere((_, at) => at.isBefore(floor));
 
   @override
   Future<List<String>> mailSenders() async => _mailSenders.toList()..sort();
@@ -231,7 +234,7 @@ class MemoryRepository implements BudgetRepository {
             if (m.value.isNotEmpty) m.key: Map.of(m.value),
         },
         noSpend: {..._noSpend},
-        settings: Map.of(_settings),
+        settings: Map.of(_settings)..remove(MailRetention.floorKey), // device state, not data
       );
 
   @override
@@ -275,7 +278,9 @@ class MemoryRepository implements BudgetRepository {
     _settings
       ..clear()
       ..addAll(s.settings);
-    _mailLinks.clear(); // same as SQLite: a restore lets mails be looked at again
+    // Same as SQLite: used-mail ids are cleared and Gmail is never searched before now.
+    _usedMails.clear();
+    _settings[MailRetention.floorKey] = DateTime.now().millisecondsSinceEpoch;
     int next(Iterable<int?> ids) => ids.fold(0, (a, b) => b! > a ? b : a) + 1;
     _nextPerson = next(s.people.map((p) => p.id));
     _nextCategory = next(s.categories.map((c) => c.id));

@@ -79,14 +79,11 @@ class SqfliteRepository implements BudgetRepository {
         await txn.execute('CREATE INDEX idx_entries_upi_ref ON entries(upi_ref)');
       });
 
-  /// v7: Reconcile. Mails already used (never reused) and extra alert senders.
-  /// Not part of backups: a restore clears [mail_links] so mails are looked at again.
+  /// v7: Reconcile. Ids of mails already used (never reused) and learned alert senders.
+  /// Not part of backups: a restore clears used_mails and moves the scan floor to now.
   static Future<void> _createV7Tables(DatabaseExecutor db) async {
-    await db.execute('''CREATE TABLE mail_links(
-      message_id TEXT PRIMARY KEY,
-      entry_id INTEGER,
-      action TEXT NOT NULL,
-      at INTEGER NOT NULL)''');
+    await db.execute('CREATE TABLE used_mails(message_id TEXT PRIMARY KEY, mail_at INTEGER NOT NULL)');
+    await db.execute('CREATE INDEX idx_used_mails_at ON used_mails(mail_at)');
     await db.execute('CREATE TABLE mail_senders(address TEXT PRIMARY KEY)');
   }
 
@@ -376,7 +373,7 @@ class SqfliteRepository implements BudgetRepository {
     final out = <String>{};
     for (var i = 0; i < ids.length; i += 500) {
       final chunk = ids.sublist(i, i + 500 > ids.length ? ids.length : i + 500);
-      final rows = await _db.query('mail_links',
+      final rows = await _db.query('used_mails',
           columns: ['message_id'], where: 'message_id IN (${List.filled(chunk.length, '?').join(',')})', whereArgs: chunk);
       out.addAll(rows.map((r) => r['message_id'] as String));
     }
@@ -384,13 +381,18 @@ class SqfliteRepository implements BudgetRepository {
   }
 
   @override
-  Future<void> addMailLinks(List<MailLink> links) async {
+  Future<void> addUsedMails(List<UsedMail> mails) async {
     final batch = _db.batch();
-    for (final l in links) {
-      batch.insert('mail_links', l.toMap(), conflictAlgorithm: ConflictAlgorithm.ignore);
+    for (final m in mails) {
+      batch.insert('used_mails', {'message_id': m.messageId, 'mail_at': m.mailAt.millisecondsSinceEpoch},
+          conflictAlgorithm: ConflictAlgorithm.ignore);
     }
     await batch.commit(noResult: true);
   }
+
+  @override
+  Future<void> deleteUsedMailsBefore(DateTime floor) =>
+      _db.delete('used_mails', where: 'mail_at < ?', whereArgs: [floor.millisecondsSinceEpoch]);
 
   @override
   Future<List<String>> mailSenders() async =>
@@ -422,15 +424,19 @@ class SqfliteRepository implements BudgetRepository {
           entries: (await txn.query('entries', orderBy: 'id')).map(Entry.fromMap).toList(),
           budgets: budgets,
           noSpend: {for (final r in await txn.query('no_spend')) r['day'] as int},
-          settings: {for (final r in await txn.query('settings')) r['key'] as String: r['value'] as int},
+          settings: {
+            for (final r in await txn.query('settings'))
+              if (r['key'] != MailRetention.floorKey) r['key'] as String: r['value'] as int, // device state, not data
+          },
         );
       });
 
   @override
   Future<void> importAll(BackupSnapshot s) => _db.transaction((txn) async {
         // Children first (entries → people), then everything else.
-        // mail_links point at entry ids of the old data: clear them so mails are looked at again.
-        for (final t in ['entries', 'people', 'categories', 'budgets', 'no_spend', 'settings', 'mail_links']) {
+        // Used-mail ids belong to the old data: clear them, and (below) never search
+        // Gmail before the restore, so old mails don't come back as "unknown".
+        for (final t in ['entries', 'people', 'categories', 'budgets', 'no_spend', 'settings', 'used_mails']) {
           await txn.delete(t);
         }
         final batch = txn.batch();
@@ -452,8 +458,10 @@ class SqfliteRepository implements BudgetRepository {
           batch.insert('no_spend', {'day': d});
         }
         for (final kv in s.settings.entries) {
+          if (kv.key == MailRetention.floorKey) continue;
           batch.insert('settings', {'key': kv.key, 'value': kv.value});
         }
+        batch.insert('settings', {'key': MailRetention.floorKey, 'value': DateTime.now().millisecondsSinceEpoch});
         await batch.commit(noResult: true);
       });
 }

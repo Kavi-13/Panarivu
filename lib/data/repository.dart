@@ -73,13 +73,16 @@ abstract class BudgetRepository {
   Future<void> setInt(String key, int value);
 
   // ---- Reconcile (Gmail) ----
-  /// Which of [messageIds] were already used (matched, created or ignored).
+  /// Which of [messageIds] were already used.
   Future<Set<String>> usedMailIds(Iterable<String> messageIds);
 
-  /// Records mails as used. A mail already recorded keeps its first link.
-  Future<void> addMailLinks(List<MailLink> links);
+  /// Records mails as used. A mail already recorded keeps its first date.
+  Future<void> addUsedMails(List<UsedMail> mails);
 
-  /// Alert senders the user added for their bank (lower case), beyond the built-in list.
+  /// Deletes ids of mails received before [floor] (the 3-month rule).
+  Future<void> deleteUsedMailsBefore(DateTime floor);
+
+  /// Alert senders learned from the user's own mail (lower case), beyond the built-in list.
   Future<List<String>> mailSenders();
   Future<void> setMailSender(String address, bool on);
 

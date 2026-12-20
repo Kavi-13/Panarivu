@@ -54,16 +54,7 @@ class _InsightsViewState extends State<InsightsView> with SingleTickerProviderSt
     appBar: const MonthAppBar(prefix: 'Insights ·'),
     body: Column(
       children: [
-        TabBar(
-          controller: _tabs,
-          labelColor: AppColors.text,
-          unselectedLabelColor: AppColors.muted,
-          indicatorColor: AppColors.accent,
-          dividerColor: AppColors.hairline,
-          labelStyle: AppText.rowLabel.copyWith(fontWeight: FontWeight.w600),
-          unselectedLabelStyle: AppText.rowLabel,
-          tabs: [for (final t in InsightsView.sections) Tab(text: t)],
-        ),
+        AppTabBar(controller: _tabs, tabs: [for (final t in InsightsView.sections) Tab(text: t)]),
         Expanded(
           child: TabBarView(controller: _tabs, children: const [_ThisMonthTab(), OverviewTab(), MindsetTab()]),
         ),

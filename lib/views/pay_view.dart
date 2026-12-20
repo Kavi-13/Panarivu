@@ -343,7 +343,7 @@ class _Paid extends StatelessWidget {
     final shares = saved.where((e) => e.kind == EntryKind.lent).toList();
     final total = c.savedTotal;
     final budget = c.category == null ? null : app.summary.budgetOf(c.category!);
-    final ref = saved.firstOrNull?.upiRef;
+    final ref = saved.firstOrNull?.bankRef;
     return Scaffold(
       body: SafeArea(
         child: ListView(padding: const EdgeInsets.fromLTRB(16, 32, 16, 24), children: [
@@ -351,7 +351,7 @@ class _Paid extends StatelessWidget {
           const SizedBox(height: AppSpace.md),
           Text('Paid ${inr(total)}', textAlign: TextAlign.center, style: AppText.cardTitle.copyWith(fontSize: 26)),
           Text('to ${c.payee?.name ?? ''}', textAlign: TextAlign.center, style: AppText.small),
-          if (ref != null && !ref.startsWith('BT')) Text('UPI ref $ref', textAlign: TextAlign.center, style: AppText.small),
+          if (ref != null) Text('UPI ref $ref', textAlign: TextAlign.center, style: AppText.small),
           const SizedBox(height: AppSpace.lg),
           AppCard(
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
