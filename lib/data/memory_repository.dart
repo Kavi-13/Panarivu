@@ -1,6 +1,7 @@
 import '../models/backup.dart';
 import '../models/categories.dart';
 import '../models/entry.dart';
+import '../models/reconcile/mail_link.dart';
 import 'repository.dart';
 
 /// In-memory implementation for tests and previews. Same behaviour as SQLite.
@@ -190,6 +191,29 @@ class MemoryRepository implements BudgetRepository {
   @override
   Future<void> setInt(String key, int value) async => _settings[key] = value;
 
+  // ---- Reconcile (Gmail) ----
+  final _mailLinks = <String, MailLink>{};
+  final _mailSenders = <String>{};
+
+  @override
+  Future<Set<String>> usedMailIds(Iterable<String> messageIds) async => messageIds.where(_mailLinks.containsKey).toSet();
+
+  @override
+  Future<void> addMailLinks(List<MailLink> links) async {
+    for (final l in links) {
+      _mailLinks.putIfAbsent(l.messageId, () => l);
+    }
+  }
+
+  @override
+  Future<List<String>> mailSenders() async => _mailSenders.toList()..sort();
+
+  @override
+  Future<void> setMailSender(String address, bool on) async {
+    final a = address.trim().toLowerCase();
+    on ? _mailSenders.add(a) : _mailSenders.remove(a);
+  }
+
   // ---- backup ----
 
   /// Same schema version the SQLite store writes, so backups move between them.
@@ -251,6 +275,7 @@ class MemoryRepository implements BudgetRepository {
     _settings
       ..clear()
       ..addAll(s.settings);
+    _mailLinks.clear(); // same as SQLite: a restore lets mails be looked at again
     int next(Iterable<int?> ids) => ids.fold(0, (a, b) => b! > a ? b : a) + 1;
     _nextPerson = next(s.people.map((p) => p.id));
     _nextCategory = next(s.categories.map((c) => c.id));

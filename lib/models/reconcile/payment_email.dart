@@ -1,67 +1,99 @@
-/// One payment found in an email: the bank's or UPI app's own record of a debit.
-/// Pure model: no I/O. Built by [PaymentEmailParser] from a fetched message.
+/// One transaction found in an email: the bank's own record of money leaving or
+/// arriving. Pure model: no I/O. Built by [PaymentEmailParser] from a fetched message.
 enum EvidenceStatus { success, failed }
+
+enum Direction { out, inward }
 
 class PaymentEvidence {
   final String messageId;
   final DateTime at; // when the mail was received (Gmail internalDate), local time
   final int amountPaise;
+  final Direction direction;
   final EvidenceStatus status;
-  final String? payee; // as written in the mail, e.g. "SANTHI MILKS"
-  final String? vpa; // UPI ID, lower case
-  final String? upiRef; // 12-digit UPI reference (RRN) when present
-  final String sender;
+  final String? payee; // other party as written in the mail, e.g. "Euronet Services India Pvt Ltd"
+  final String? vpa; // other party's UPI ID, lower case; may be masked: "*********rge2@okpayaxis"
+  final String? upiRef; // bank's UPI reference, digits kept as text (leading zeros matter)
+  final String sender; // sender address, lower case: "alerts@hdfcbank.bank.in"
 
   const PaymentEvidence({
     required this.messageId,
     required this.at,
     required this.amountPaise,
-    required this.status,
     required this.sender,
+    this.direction = Direction.out,
+    this.status = EvidenceStatus.success,
     this.payee,
     this.vpa,
     this.upiRef,
   });
+
+  bool get isDebit => direction == Direction.out;
 }
 
 /// A message as fetched: enough to parse, nothing kept after.
 class RawEmail {
   final String id;
-  final String from;
+  final String from; // full header: "HDFC Bank InstaAlerts <alerts@hdfcbank.bank.in>"
   final String subject;
   final String body; // plain text (HTML already stripped)
   final DateTime receivedAt;
   const RawEmail({required this.id, required this.from, required this.subject, required this.body, required this.receivedAt});
+
+  /// Just the address, lower case.
+  String get senderAddress {
+    final m = RegExp(r'<([^>]+)>').firstMatch(from);
+    return (m?.group(1) ?? from).trim().toLowerCase();
+  }
 }
 
-/// Reads debit alerts from Indian banks and UPI apps. Deliberately strict: a mail
-/// becomes evidence only when it names a rupee amount AND says money left the
-/// account (or that a payment failed). Credits, OTPs, offers and statements are skipped.
+/// Alert senders known to send UPI debit/credit mails. Verified from public sources
+/// (docs/design/reconcile-notes.md); every other bank is learned from the user's own
+/// mail when they tag one. Both the old and the RBI `.bank.in` addresses are kept.
+class AlertSenders {
+  static const builtIn = <String>[
+    'alerts@hdfcbank.bank.in',
+    'alerts@hdfcbank.net',
+    'alerts@axis.bank.in',
+    'alerts@axisbank.com',
+  ];
+}
+
+/// Reads UPI alerts from Indian banks. Deliberately strict: a mail becomes evidence
+/// only when it names a rupee amount AND says money was debited, credited, or that a
+/// payment failed. OTPs, offers and statements are skipped.
 class PaymentEmailParser {
   const PaymentEmailParser();
 
   // ₹ 1,234.50 · Rs.50 · Rs 50.00 · INR 1,00,000
-  static final _amount = RegExp(r'(?:₹|\bRs\.?|\bINR)\s*([0-9]{1,3}(?:,[0-9]{2,3})*(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)',
-      caseSensitive: false);
+  static final _amount = RegExp(r'(?:₹|\bRs\.?|\bINR)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)', caseSensitive: false);
   static final _debit = RegExp(
-      r'\b(debited|deducted|spent|withdrawn|paid|sent|payment of|transferred to|money sent|payment successful|transaction successful)\b',
+      r'\b(debited|deducted|spent|withdrawn|paid|sent|payment of|transferred to|money sent|payment successful)\b',
       caseSensitive: false);
+  static final _credit = RegExp(r'\b(credited|received|deposited)\b', caseSensitive: false);
   static final _failed = RegExp(
-      r'\b(failed|declined|unsuccessful|could not be processed|not successful|has been reversed|reversed|refunded|cancelled)\b',
+      r'\b(failed|declined|unsuccessful|could not be processed|not successful|has been reversed)\b',
       caseSensitive: false);
-  static final _creditOnly = RegExp(r'\b(credited|received|deposited|added to your)\b', caseSensitive: false);
   static final _noise = RegExp(
-      r'\b(otp|one time password|statement|e-statement|offer|cashback offer|emi available|pre-approved|kyc|password)\b',
+      r'\b(otp|one time password|statement|e-statement|offer|emi available|pre-approved|kyc|password)\b',
       caseSensitive: false);
-  // UPI ref / RRN / UTR: the 12-digit NPCI reference.
+  // "UPI transaction reference no.: 00296114" · "UPI Reference No.: 830200000002" ·
+  // "reference number is 137244521366" · "RRN 123456789012" · "UTR: …". 6–22 digits.
   static final _ref = RegExp(
-      r'(?:upi\s*(?:transaction\s*)?(?:ref(?:erence)?|txn|transaction)\.?\s*(?:no\.?|number|id)?|rrn|utr(?:\s*no\.?)?|reference\s*(?:no\.?|number))\s*[:\-#]?\s*(?:is\s*)?([0-9]{12})',
+      r'(?:\bref(?:erence)?(?:\s*(?:no|number|id))?|\brrn|\butr|\btxn\s*id|\btransaction\s*id)\.?\s*(?:is)?\s*[:\-#]?\s*([0-9]{6,22})\b',
       caseSensitive: false);
-  // A UPI handle has no dot after the @ (x@okaxis); an e-mail address does (x@bank.net).
-  static final _vpa = RegExp(r'\b([a-z0-9.\-_]{2,256}@[a-z][a-z0-9]{2,64})(?![a-z0-9.\-_@]*\.[a-z])', caseSensitive: false);
-  // "to VPA x@y SANTHI MILKS on", "Paid ₹50 to SANTHI MILKS", "towards SANTHI MILKS"
+  // A UPI handle: optional mask (*), then local part, @, a handle with no dot
+  // (e-mail addresses like alerts@hdfcbank.net have a dot after the @).
+  static final _vpa = RegExp(r'(\**[a-z0-9][a-z0-9.\-_]{0,255}@[a-z][a-z0-9]{1,64})(?![a-z0-9.\-_@]*\.[a-z])',
+      caseSensitive: false);
+  static final _vpaKeyword = RegExp(r'\bVPA\s*:?\s*(\**[a-z0-9][a-z0-9.\-_]{0,255}@[a-z][a-z0-9]{1,64})\b', caseSensitive: false);
+  // HDFC new: "towards VPA x@y (Euronet Services India Pvt Ltd) on"
+  static final _payeeParen = RegExp(r'@[a-z][a-z0-9]{1,64}\s*\(([^)]{2,80})\)', caseSensitive: false);
+  // HDFC credit: "Sender: EKART (VPA: ekart2.payu@axisbank)"
+  static final _payeeSender = RegExp(r'\b(?:sender|remitter|from)\s*:\s*([^(\n]{2,80}?)\s*\(\s*VPA', caseSensitive: false);
+  // HDFC legacy: "to VPA x@y Aflatoon Khan on 05-05-26"
   static final _payeeAfterVpa =
-      RegExp(r'@[a-z][a-z0-9]{2,64}\s+([A-Za-z][A-Za-z0-9 &.\x27-]{1,60}?)\s+(?:on|dated|at|\.|ref|upi)\b', caseSensitive: false);
+      RegExp(r'@[a-z][a-z0-9]{1,64}\s+([A-Za-z][A-Za-z0-9 &.\x27-]{1,60}?)\s+(?:on|dated)\b', caseSensitive: false);
+  // UPI-app style: "Paid ₹50 to SANTHI MILKS via UPI"
   static final _payeeTo = RegExp(r'\b(?:to|towards)\s+([A-Za-z][A-Za-z0-9 &.\x27-]{1,60}?)\s*(?:\(|on\b|via\b|using\b|from\b|ref\b|upi\b|\.|,|$)',
       caseSensitive: false);
 
@@ -69,23 +101,27 @@ class PaymentEmailParser {
     final text = '${m.subject}\n${m.body}'.replaceAll(RegExp(r'\s+'), ' ');
     final amount = _firstAmount(text);
     if (amount == null || amount <= 0) return null;
+    // An OTP or statement mail mentions amounts but is not a transaction.
+    if (_noise.hasMatch(m.subject) && !_ref.hasMatch(text)) return null;
 
     final failed = _failed.hasMatch(text);
-    final debit = _debit.hasMatch(text);
-    if (!failed && !debit) return null; // e.g. "₹500 credited to your account"
-    // An OTP or statement mail mentions amounts but is not a payment.
-    if (_noise.hasMatch(m.subject) && !_ref.hasMatch(text)) return null;
-    // "debited ... credited to beneficiary" is a debit; a subject that only says
-    // "credited" is money coming in, even if the body says "sent by".
-    if (_creditOnly.hasMatch(m.subject) && !_debit.hasMatch(m.subject) && !failed) return null;
+    final debit = _debit.firstMatch(text);
+    final credit = _credit.firstMatch(text);
+    if (!failed && debit == null && credit == null) return null;
+    // "debited from your account ... credited to beneficiary": whichever comes first
+    // describes your account.
+    final out = failed || credit == null || (debit != null && debit.start < credit.start);
+    // ₹1–2 credits are account-verification pings (Google Play, payment gateways).
+    if (!out && amount <= 200) return null;
 
-    final vpa = _vpa.firstMatch(text)?.group(1)?.toLowerCase();
+    final vpa = (_vpaKeyword.firstMatch(text) ?? _vpa.firstMatch(text))?.group(1)?.toLowerCase();
     return PaymentEvidence(
       messageId: m.id,
       at: m.receivedAt,
       amountPaise: amount,
+      direction: out ? Direction.out : Direction.inward,
       status: failed ? EvidenceStatus.failed : EvidenceStatus.success,
-      sender: m.from,
+      sender: m.senderAddress,
       upiRef: _ref.firstMatch(text)?.group(1),
       vpa: vpa,
       payee: _payee(text, vpa != null),
@@ -104,12 +140,31 @@ class PaymentEmailParser {
   }
 
   static String? _payee(String text, bool hasVpa) {
-    final raw = (hasVpa ? _payeeAfterVpa.firstMatch(text)?.group(1) : null) ?? _payeeTo.firstMatch(text)?.group(1);
+    final raw = _payeeSender.firstMatch(text)?.group(1) ??
+        (hasVpa ? (_payeeParen.firstMatch(text) ?? _payeeAfterVpa.firstMatch(text))?.group(1) : null) ??
+        _payeeTo.firstMatch(text)?.group(1);
     if (raw == null) return null;
     final p = raw.trim();
     // "to your account", "to VPA", "to A/c XX1234" are not payee names.
-    if (RegExp(r'^(your|vpa|a/c|ac|account|beneficiary|the|you|xx)', caseSensitive: false).hasMatch(p)) return null;
+    if (RegExp(r'^(your|vpa|a/c|ac\b|account|beneficiary|the\b|you\b|xx)', caseSensitive: false).hasMatch(p)) return null;
     return p;
   }
+}
 
+/// UPI ID comparison that understands bank masking: "*********rge2@okpayaxis"
+/// matches "euronetrecharge2@okpayaxis" (same handle, visible tail agrees). Needs at
+/// least 3 visible characters so a mostly-hidden ID never matches by accident.
+bool vpaMatches(String? known, String? fromMail) {
+  if (known == null || fromMail == null) return false;
+  final k = known.toLowerCase(), m = fromMail.toLowerCase();
+  if (!m.contains('*')) return k == m;
+  final (kl, kh) = _split(k), (ml, mh) = _split(m);
+  if (kh != mh) return false;
+  final visible = ml.replaceFirst(RegExp(r'^\*+'), '');
+  return visible.length >= 3 && kl.endsWith(visible) && kl.length > visible.length;
+}
+
+(String, String) _split(String v) {
+  final i = v.lastIndexOf('@');
+  return i < 0 ? (v, '') : (v.substring(0, i), v.substring(i + 1));
 }

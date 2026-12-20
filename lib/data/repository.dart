@@ -3,10 +3,11 @@ import '../models/categories.dart';
 
 export '../models/categories.dart' show DuplicateCategoryError;
 import '../models/entry.dart';
+import '../models/reconcile/mail_link.dart';
 
 /// Version of the stored data layout. SQLite migrates up to it; backups record it
 /// and a backup from a newer version is refused.
-const dataSchemaVersion = 6;
+const dataSchemaVersion = 7;
 
 /// Storage contract. Views never see this; controllers do.
 /// A future Google Sheets sync is another implementation or a decorator of this.
@@ -70,6 +71,17 @@ abstract class BudgetRepository {
 
   Future<int> getInt(String key, {int fallback = 0});
   Future<void> setInt(String key, int value);
+
+  // ---- Reconcile (Gmail) ----
+  /// Which of [messageIds] were already used (matched, created or ignored).
+  Future<Set<String>> usedMailIds(Iterable<String> messageIds);
+
+  /// Records mails as used. A mail already recorded keeps its first link.
+  Future<void> addMailLinks(List<MailLink> links);
+
+  /// Alert senders the user added for their bank (lower case), beyond the built-in list.
+  Future<List<String>> mailSenders();
+  Future<void> setMailSender(String address, bool on);
 
   // ---- backup ----
   /// Every row of every table (ids kept), stamped with the storage schema version.

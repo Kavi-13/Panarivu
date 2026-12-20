@@ -5,6 +5,7 @@ import '../core/format.dart';
 import '../models/backup.dart';
 import '../models/categories.dart';
 import '../models/entry.dart';
+import '../models/reconcile/mail_link.dart';
 import 'repository.dart';
 
 class SqfliteRepository implements BudgetRepository {
@@ -38,6 +39,7 @@ class SqfliteRepository implements BudgetRepository {
         await _addV4Columns(db);
         await _migrateToV5(db);
         await _addV6Columns(db);
+        await _createV7Tables(db);
       },
       onUpgrade: (db, from, to) async {
         if (from < 2) await _migrateV1toV2(db, monthKey(now ?? DateTime.now()));
@@ -48,6 +50,7 @@ class SqfliteRepository implements BudgetRepository {
         if (from < 4) await _addV4Columns(db);
         if (from < 5) await _migrateToV5(db);
         if (from < 6) await _addV6Columns(db);
+        if (from < 7) await _createV7Tables(db);
       },
     );
     return SqfliteRepository._(db);
@@ -75,6 +78,17 @@ class SqfliteRepository implements BudgetRepository {
         await txn.execute('CREATE INDEX idx_entries_split ON entries(split_group)');
         await txn.execute('CREATE INDEX idx_entries_upi_ref ON entries(upi_ref)');
       });
+
+  /// v7: Reconcile. Mails already used (never reused) and extra alert senders.
+  /// Not part of backups: a restore clears [mail_links] so mails are looked at again.
+  static Future<void> _createV7Tables(DatabaseExecutor db) async {
+    await db.execute('''CREATE TABLE mail_links(
+      message_id TEXT PRIMARY KEY,
+      entry_id INTEGER,
+      action TEXT NOT NULL,
+      at INTEGER NOT NULL)''');
+    await db.execute('CREATE TABLE mail_senders(address TEXT PRIMARY KEY)');
+  }
 
   static Future<void> _addV4Columns(DatabaseExecutor db) =>
       db.execute('ALTER TABLE categories ADD COLUMN obligation INTEGER NOT NULL DEFAULT 0');
@@ -354,6 +368,44 @@ class SqfliteRepository implements BudgetRepository {
   Future<void> setInt(String key, int value) =>
       _db.insert('settings', {'key': key, 'value': value}, conflictAlgorithm: ConflictAlgorithm.replace);
 
+  // ---- Reconcile (Gmail) ----
+
+  @override
+  Future<Set<String>> usedMailIds(Iterable<String> messageIds) async {
+    final ids = messageIds.toSet().toList();
+    final out = <String>{};
+    for (var i = 0; i < ids.length; i += 500) {
+      final chunk = ids.sublist(i, i + 500 > ids.length ? ids.length : i + 500);
+      final rows = await _db.query('mail_links',
+          columns: ['message_id'], where: 'message_id IN (${List.filled(chunk.length, '?').join(',')})', whereArgs: chunk);
+      out.addAll(rows.map((r) => r['message_id'] as String));
+    }
+    return out;
+  }
+
+  @override
+  Future<void> addMailLinks(List<MailLink> links) async {
+    final batch = _db.batch();
+    for (final l in links) {
+      batch.insert('mail_links', l.toMap(), conflictAlgorithm: ConflictAlgorithm.ignore);
+    }
+    await batch.commit(noResult: true);
+  }
+
+  @override
+  Future<List<String>> mailSenders() async =>
+      [for (final r in await _db.query('mail_senders', orderBy: 'address')) r['address'] as String];
+
+  @override
+  Future<void> setMailSender(String address, bool on) async {
+    final a = address.trim().toLowerCase();
+    if (on) {
+      await _db.insert('mail_senders', {'address': a}, conflictAlgorithm: ConflictAlgorithm.ignore);
+    } else {
+      await _db.delete('mail_senders', where: 'address = ?', whereArgs: [a]);
+    }
+  }
+
   // ---- backup ----
 
   @override
@@ -377,7 +429,8 @@ class SqfliteRepository implements BudgetRepository {
   @override
   Future<void> importAll(BackupSnapshot s) => _db.transaction((txn) async {
         // Children first (entries → people), then everything else.
-        for (final t in ['entries', 'people', 'categories', 'budgets', 'no_spend', 'settings']) {
+        // mail_links point at entry ids of the old data: clear them so mails are looked at again.
+        for (final t in ['entries', 'people', 'categories', 'budgets', 'no_spend', 'settings', 'mail_links']) {
           await txn.delete(t);
         }
         final batch = txn.batch();

@@ -2,6 +2,7 @@ import 'package:budget_tracker/data/repository.dart';
 import 'package:budget_tracker/models/backup.dart';
 import 'package:budget_tracker/models/categories.dart';
 import 'package:budget_tracker/models/entry.dart';
+import 'package:budget_tracker/models/reconcile/mail_link.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'backup_fixtures.dart';
@@ -595,6 +596,30 @@ void repositoryContract(Future<BudgetRepository> Function() open) {
         await expectLater(repo.importAll(snap), throwsA(anything));
         expect(plain(await repo.exportAll()), before);
       }
+    });
+  });
+
+  group('Reconcile mail links and senders', () {
+    final at = DateTime(2026, 12, 19, 9, 30);
+    test('a used mail is remembered; the first link wins', () async {
+      expect(await repo.usedMailIds(['a', 'b']), isEmpty);
+      await repo.addMailLinks([MailLink(messageId: 'a', entryId: 1, action: MailAction.matched, at: at)]);
+      await repo.addMailLinks([MailLink(messageId: 'a', entryId: 2, action: MailAction.created, at: at)]); // ignored, no throw
+      expect(await repo.usedMailIds(['a', 'b']), {'a'});
+    });
+
+    test('restore clears mail links so mails are looked at again', () async {
+      await repo.addMailLinks([MailLink(messageId: 'a', action: MailAction.ignored, at: at)]);
+      await repo.importAll(BackupSnapshot(schema: dataSchemaVersion, exportedAt: DateTime(2026)));
+      expect(await repo.usedMailIds(['a']), isEmpty);
+    });
+
+    test('senders are stored lower case, added and removed', () async {
+      await repo.setMailSender(' Alerts@MyBank.bank.in ', true);
+      await repo.setMailSender('alerts@mybank.bank.in', true);
+      expect(await repo.mailSenders(), ['alerts@mybank.bank.in']);
+      await repo.setMailSender('ALERTS@mybank.bank.in', false);
+      expect(await repo.mailSenders(), isEmpty);
     });
   });
 }

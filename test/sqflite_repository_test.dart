@@ -190,13 +190,13 @@ void main() {
   test('a new database is created at the current schema with entries.batch_id + index and typed categories', () async {
     final name = freshDb();
     final repo = await SqfliteRepository.open(name: name);
-    expect(SqfliteRepository.schemaVersion, 6);
-    expect(await userVersion(name), 6);
+    expect(SqfliteRepository.schemaVersion, 7);
+    expect(await userVersion(name), 7);
     expect(await columns(name, 'categories'),
         ['id', 'type', 'name', 'kind', 'liquidity', 'archived', 'obligation']);
     expect(await columns(name, 'entries'), contains('batch_id'));
     expect(await indexes(name, 'entries'), ['idx_entries_batch', 'idx_entries_day', 'idx_entries_split', 'idx_entries_upi_ref']);
-    expect(await tables(name), ['budgets', 'categories', 'entries', 'no_spend', 'people', 'settings']);
+    expect(await tables(name), ['budgets', 'categories', 'entries', 'mail_links', 'mail_senders', 'no_spend', 'people', 'settings']);
     expect(await repo.categories(), isEmpty, reason: 'no predefined master records of any type');
     expect(await tables(name), isNot(contains('categories_v5')));
   });
@@ -285,12 +285,12 @@ void main() {
     });
 
     test('goes all the way to v5 (batch_id, typed categories) and no budgets_v1 table is left', () async {
-      expect(await userVersion(name), 6);
+      expect(await userVersion(name), 7);
       expect(await columns(name, 'categories'), containsAll(['type', 'liquidity', 'obligation']));
       expect(await columns(name, 'entries'), contains('batch_id'));
       expect(await indexes(name, 'entries'), ['idx_entries_batch', 'idx_entries_day', 'idx_entries_split', 'idx_entries_upi_ref']);
       expect((await repo.entriesBetween(0, 1 << 30)).every((x) => x.batchId == null), isTrue);
-      expect(await tables(name), ['budgets', 'categories', 'entries', 'no_spend', 'people', 'settings']);
+      expect(await tables(name), ['budgets', 'categories', 'entries', 'mail_links', 'mail_senders', 'no_spend', 'people', 'settings']);
     });
 
     test('the migrated database works with the v2 API', () async {
@@ -307,7 +307,7 @@ void main() {
       expect(await again.budgets(202612), hasLength(3));
       expect(await again.budgets(202703), isEmpty);
       expect((await again.entriesBetween(0, 1 << 30)).length, v1Entries.length);
-      expect(await userVersion(name), 6);
+      expect(await userVersion(name), 7);
     });
 
     test('the migrated database stores and deletes bulk batches', () async {
@@ -343,10 +343,10 @@ void main() {
     });
 
     test('adds batch_id + index and goes on to v5', () async {
-      expect(await userVersion(name), 6);
+      expect(await userVersion(name), 7);
       expect(await columns(name, 'entries'), contains('batch_id'));
       expect(await indexes(name, 'entries'), ['idx_entries_batch', 'idx_entries_day', 'idx_entries_split', 'idx_entries_upi_ref']);
-      expect(await tables(name), ['budgets', 'categories', 'entries', 'no_spend', 'people', 'settings']);
+      expect(await tables(name), ['budgets', 'categories', 'entries', 'mail_links', 'mail_senders', 'no_spend', 'people', 'settings']);
     });
 
     test('keeps entries (as manual), categories, budgets, no-spend days and settings', () async {
@@ -373,7 +373,7 @@ void main() {
       ]);
       await closeDb(name);
       final again = await SqfliteRepository.open(name: name);
-      expect(await userVersion(name), 6);
+      expect(await userVersion(name), 7);
       final all = await again.entriesBetween(0, 1 << 30);
       expect(all.where((x) => x.batchId == 77).length, 30);
       expect(await again.deleteBatch(77), 30);
@@ -421,10 +421,10 @@ void main() {
     });
 
     test('goes on to the current version; categories get type + liquidity; no temp table left', () async {
-      expect(await userVersion(name), 6);
+      expect(await userVersion(name), 7);
       expect(await columns(name, 'categories'),
           ['id', 'type', 'name', 'kind', 'liquidity', 'archived', 'obligation']);
-      expect(await tables(name), ['budgets', 'categories', 'entries', 'no_spend', 'people', 'settings']);
+      expect(await tables(name), ['budgets', 'categories', 'entries', 'mail_links', 'mail_senders', 'no_spend', 'people', 'settings']);
       expect(await indexes(name, 'entries'), ['idx_entries_batch', 'idx_entries_day', 'idx_entries_split', 'idx_entries_upi_ref']);
     });
 
@@ -507,7 +507,7 @@ void main() {
       final before = [for (final c in await repo.categories()) (c.id, c.type, c.name, c.liquidity)];
       await closeDb(name);
       final again = await SqfliteRepository.open(name: name, now: DateTime(2027, 3, 1));
-      expect(await userVersion(name), 6);
+      expect(await userVersion(name), 7);
       expect([for (final c in await again.categories()) (c.id, c.type, c.name, c.liquidity)], before);
       expect(before.length, 4 + 4 + 4);
       expect((await again.entriesBetween(0, 1 << 30)).length, v4Entries.length);
@@ -539,7 +539,7 @@ void main() {
     await createV4(name, entries: const []);
     await closeDb(name);
     final repo = await SqfliteRepository.open(name: name);
-    expect(await userVersion(name), 6);
+    expect(await userVersion(name), 7);
     expect(await repo.categories(), isEmpty);
   });
 
@@ -548,7 +548,7 @@ void main() {
       final name = freshDb();
       await createV4(name, entries: [exp(100, n(3))]);
       final repo = await SqfliteRepository.open(name: name, now: DateTime(2026, 12, 1));
-      expect(await userVersion(name), 6);
+      expect(await userVersion(name), 7);
       expect(await columns(name, 'entries'), containsAll(['upi_ref', 'payee', 'vpa', 'pending', 'split_group']));
       final all = await repo.entriesBetween(0, 1 << 30);
       expect(all.single.pending, isFalse);
