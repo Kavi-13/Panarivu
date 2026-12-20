@@ -53,7 +53,7 @@ secrets), README with marketing, team brief (`docs/marketing/team-brief/`), prod
 
 * Merge the PR for this branch; add CI signing secrets.
 * Payment confirmation: **2026-12-20 owner reversed to Gmail OAuth.** Reconcile screen + Gmail
-  source built (uncommitted until owner asks / not released). Needs Google Cloud setup and real
+  source built in commit 1560b14 (not released). Needs Google Cloud setup and real
   mail samples: see `docs/design/reconcile-notes.md`. Notification listener can feed the same
   `Reconciler` later.
 * SMS research: `docs/research_sms_and_statement_import.md`.
