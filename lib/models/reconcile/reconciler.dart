@@ -62,7 +62,11 @@ class ReconcileOutcome {
 
   /// Successful debits/credits with no entry in Panarivu: the user tags a category.
   final List<PaymentEvidence> unknown;
-  const ReconcileOutcome(this.pending, this.unknown);
+
+  /// Mails a saved entry explains, with that entry's id. The caller marks them used (and
+  /// stamps the entry with the mail's ref) so one entry never explains a second mail.
+  final List<(int entryId, PaymentEvidence ev)> absorbed;
+  const ReconcileOutcome(this.pending, this.unknown, [this.absorbed = const []]);
 }
 
 /// Matches pending payments to bank mails (docs/design/reconcile-notes.md).
@@ -121,6 +125,21 @@ class Reconciler {
       out[x.p.entryId] =
           ReconcileResult(x.p, x.ev.status == EvidenceStatus.failed ? Verdict.looksFailed : Verdict.confirmPaid, x.ev);
     }
+    // Pass 2b: a late mail (after the +30 min window) on the payment's day or the next,
+    // same amount, nothing else found: only ever a one-tap suggestion. Without this the
+    // mail would become an Unknown entry while the payment stays pending (counted twice).
+    final late = [
+      for (final p in pending)
+        if (!out.containsKey(p.entryId))
+          for (final ev in debits)
+            if (!used.contains(ev.messageId) && ev.status == EvidenceStatus.success && _lateFits(p, ev))
+              (p: p, ev: ev, score: _score(p, ev)),
+    ]..sort((a, b) => b.score.compareTo(a.score));
+    for (final x in late) {
+      if (out.containsKey(x.p.entryId) || used.contains(x.ev.messageId)) continue;
+      used.add(x.ev.messageId);
+      out[x.p.entryId] = ReconcileResult(x.p, Verdict.confirmPaid, x.ev);
+    }
     for (final p in pending) {
       out.putIfAbsent(p.entryId, () => ReconcileResult(p, Verdict.noEvidence));
     }
@@ -128,6 +147,7 @@ class Reconciler {
     // Pass 3: mails nobody claimed and no saved entry explains → unknown.
     final unknown = <PaymentEvidence>[];
     final absorbed = <int>{};
+    final pairsKnown = <(int, PaymentEvidence)>[];
     final rest = evidence.where((ev) => !used.contains(ev.messageId) && ev.status == EvidenceStatus.success).toList()
       ..sort((a, b) => a.at.compareTo(b.at));
     for (final ev in rest) {
@@ -135,11 +155,12 @@ class Reconciler {
         ..sort((a, b) => (b.upiRef != null && b.upiRef == ev.upiRef ? 1 : 0).compareTo(a.upiRef != null && a.upiRef == ev.upiRef ? 1 : 0));
       if (k.isNotEmpty) {
         absorbed.add(k.first.entryId);
+        pairsKnown.add((k.first.entryId, ev));
       } else {
         unknown.add(ev);
       }
     }
-    return ReconcileOutcome([for (final p in pending) out[p.entryId]!], unknown.reversed.toList());
+    return ReconcileOutcome([for (final p in pending) out[p.entryId]!], unknown.reversed.toList(), pairsKnown);
   }
 
   /// Payments linked through shared strong mails (connected components).
@@ -173,6 +194,16 @@ class Reconciler {
     final t = p.paidAt;
     if (t == null) return _sameDay(ev.at, p.day);
     return !ev.at.isBefore(t.subtract(before)) && !ev.at.isAfter(t.add(after));
+  }
+
+  /// Same amount, the mail on the payment's day or the next, not before the payment.
+  bool _lateFits(PendingPayment p, PaymentEvidence ev) {
+    if (ev.amountPaise != p.totalPaise) return false;
+    if (p.upiRef != null && ev.upiRef != null) return p.upiRef == ev.upiRef;
+    final t = p.paidAt ?? p.day;
+    if (ev.at.isBefore(t.subtract(before))) return false;
+    final d = DateTime(ev.at.year, ev.at.month, ev.at.day);
+    return !d.isAfter(DateTime(p.day.year, p.day.month, p.day.day + 1));
   }
 
   static bool _refMatch(PendingPayment p, PaymentEvidence ev) => p.upiRef != null && p.upiRef == ev.upiRef;

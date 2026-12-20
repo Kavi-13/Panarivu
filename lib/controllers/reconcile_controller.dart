@@ -7,6 +7,7 @@ import '../models/entry.dart';
 import '../models/reconcile/mail_link.dart';
 import '../models/reconcile/payment_email.dart';
 import '../models/reconcile/reconciler.dart';
+import '../models/split.dart';
 import 'app_controller.dart';
 
 /// What the user picked for an unknown mail or an "Unknown" entry.
@@ -59,6 +60,10 @@ class ReconcileController extends ChangeNotifier {
   /// Re-read this much before the last sync: mail that was still "New" then is saved now.
   static const overlap = Duration(days: 1);
 
+  /// Gmail ids asked for per window. A window that fills it is split in half and read
+  /// again, so a busy week never silently drops its oldest mails.
+  static const listCap = 300;
+
   // ---- settings (Settings → Bank mail sync) ----
   bool enabled = false;
   List<String> senders = const [];
@@ -86,7 +91,15 @@ class ReconcileController extends ChangeNotifier {
 
   /// Parsed mails of this session, by id. Memory only, never stored.
   final _cache = <String, PaymentEvidence?>{};
-  bool _refreshing = false;
+
+  /// Entries from the 3-month floor to today, read from the repository (not the month
+  /// on screen, so a pending payment of another month is never missed).
+  List<Entry> _recent = const [];
+  Future<void>? _loading;
+  bool _again = false;
+
+  /// The stored scan floor (a backup restore moves it to the restore time).
+  DateTime? _floor;
 
   bool get available => source.available;
   bool get connected => source.account != null;
@@ -95,8 +108,21 @@ class ReconcileController extends ChangeNotifier {
   /// Sync on, connected and something to read.
   bool get canSync => enabled && connected && senders.isNotEmpty;
 
-  /// "Sync from" can't be before this (the 3-month rule).
-  DateTime get earliestSyncFrom => MailRetention.floorFor(app.clock());
+  /// "Sync from" can't be before this: the 3-month rule, or a later floor set by a restore.
+  DateTime get earliestSyncFrom {
+    final rule = MailRetention.floorFor(app.clock());
+    final f = _floor;
+    return f != null && f.isAfter(rule) ? dateOnly(f) : rule;
+  }
+
+  DateTime get today => dateOnly(app.clock());
+
+  /// The date mail is actually read from: "Sync from" kept inside [earliestSyncFrom]..today.
+  DateTime get syncFromShown {
+    final d = syncFrom ?? today.subtract(const Duration(days: 7));
+    if (d.isBefore(earliestSyncFrom)) return earliestSyncFrom;
+    return d.isAfter(today) ? today : d;
+  }
 
   /// Every payment still pending, newest first, with the last sync's finding for it.
   List<ReconcileResult> get toConfirm =>
@@ -111,8 +137,8 @@ class ReconcileController extends ChangeNotifier {
   }
 
   void _onAppChanged() {
-    notifyListeners(); // pending payments change elsewhere (Home, expense sheet)
-    _refreshUnknown(); // an Unknown entry may have been re-tagged or deleted elsewhere
+    notifyListeners();
+    _refresh(); // a payment or Unknown entry may have changed elsewhere (Home, expense sheet)
   }
 
   Future<void> init() async {
@@ -124,7 +150,8 @@ class ReconcileController extends ChangeNotifier {
       syncFrom = _date(await r.getInt(MailSettings.syncFrom));
       lastSync = _date(await r.getInt(MailSettings.lastSync));
       _coveredFrom = _date(await r.getInt(MailSettings.coveredFrom));
-      await _refreshUnknown();
+      _floor = _date(await r.getInt(MailRetention.floorKey));
+      await _refresh();
       if (enabled) await source.restore();
     } catch (e) {
       debugPrint('Reconcile init failed: ${e.runtimeType}');
@@ -161,8 +188,10 @@ class ReconcileController extends ChangeNotifier {
       return false;
     }
     return _run(() async {
+      final added = p.valid.any((x) => !senders.contains(x));
       await app.repo.setMailList(MailList.senders, p.valid);
       senders = p.valid;
+      if (added) await _forgetCoverage(); // a new sender's mail since "Sync from" is read too
     });
   }
 
@@ -192,11 +221,18 @@ class ReconcileController extends ChangeNotifier {
 
   Future<bool> disconnect() => _run(() async {
         await source.disconnect();
+        await _forgetCoverage(); // the next account is read from "Sync from", not from the last sync
         autoConfirmed = const [];
         _results = const {};
         newMails = const [];
         _cache.clear();
       });
+
+  /// The next sync reads the whole Unknown window again, from "Sync from".
+  Future<void> _forgetCoverage() async {
+    _coveredFrom = null;
+    await app.repo.setInt(MailSettings.coveredFrom, 0);
+  }
 
   // ---- syncing ----
 
@@ -204,7 +240,9 @@ class ReconcileController extends ChangeNotifier {
 
   /// Back in the app (e.g. after paying in the UPI app): sync when something is pending.
   Future<void> onResume() async {
-    if (app.pendingPayments.isNotEmpty) await checkIfStale();
+    if (!canSync) return;
+    await _refresh();
+    if (_pendingEntries.isNotEmpty) await checkIfStale();
   }
 
   /// Opening Reconcile: sync unless one just ran.
@@ -214,11 +252,22 @@ class ReconcileController extends ChangeNotifier {
     await scan();
   }
 
+  /// Pending payments (expenses; their split shares follow), newest first.
+  List<Entry> get _pendingEntries =>
+      _recent.where((e) => e.pending && e.kind == EntryKind.expense).toList()..sort((a, b) => b.day.compareTo(a.day));
+
+  /// A payment: the expense plus its "owes you" shares.
+  List<Entry> _paymentOf(Entry e) => [
+        e,
+        if (e.splitGroup != null)
+          ..._recent.where((x) => x.splitGroup == e.splitGroup && x.id != e.id && x.kind == EntryKind.lent),
+      ];
+
   List<PendingPayment> pendingNow() => [
-        for (final e in app.pendingPayments)
+        for (final e in _pendingEntries)
           PendingPayment(
             entryId: e.id!,
-            totalPaise: app.originalTotalOf(e),
+            totalPaise: Split.originalTotal(e, _paymentOf(e).skip(1)),
             day: fromDayKey(e.day),
             paidAt: e.paidAt,
             payee: e.payee,
@@ -231,6 +280,7 @@ class ReconcileController extends ChangeNotifier {
     if (!enabled) throw ArgumentError('Bank mail sync is off. Turn it on in Settings → Bank mail sync.');
     if (senders.isEmpty) throw ArgumentError('Add a sender mail ID in Settings → Bank mail sync.');
     final now = app.clock();
+    await _refresh();
     final floor = await _applyRetention(now);
     var start = syncFrom ?? dateOnly(now).subtract(const Duration(days: 7));
     if (start.isBefore(floor)) start = floor; // never read before the floor or "Sync from"
@@ -249,7 +299,7 @@ class ReconcileController extends ChangeNotifier {
     final known = senders.toSet();
     final ids = <String>{};
     for (final (from, to) in windows) {
-      ids.addAll(await source.listIds(from, to, senders));
+      ids.addAll(await _listAll(from, to));
     }
     final used = await app.repo.usedMailIds(ids);
     final evidence = <PaymentEvidence>[];
@@ -266,6 +316,7 @@ class ReconcileController extends ChangeNotifier {
     if (skip.isNotEmpty) await app.repo.addUsedMails(skip);
 
     final outcome = reconciler.match(pending, evidence, known: await _knownEntries(windows.first.$1, now));
+    await _absorb(outcome.absorbed);
     final auto = outcome.pending.where((r) => r.verdict == Verdict.autoPaid).toList();
     for (final r in auto) {
       await _markPaid(r.payment.entryId, r.evidence!);
@@ -292,6 +343,7 @@ class ReconcileController extends ChangeNotifier {
     }
     await app.repo.addUsedMails([for (final ev in selfMails) UsedMail(ev.messageId, ev.at)]);
     await _saveAsUnknown(toSave);
+    if (auto.isNotEmpty || toSave.isNotEmpty || outcome.absorbed.isNotEmpty) await app.load();
     newMails = fresh;
 
     lastResult = (confirmed: auto.length, saved: toSave.length, selfSkipped: selfMails.length);
@@ -300,20 +352,43 @@ class ReconcileController extends ChangeNotifier {
     _coveredFrom = coveredNow;
     await app.repo.setInt(MailSettings.lastSync, now.millisecondsSinceEpoch);
     await app.repo.setInt(MailSettings.coveredFrom, coveredNow.millisecondsSinceEpoch);
-    await _refreshUnknown();
+    await _refresh();
+  }
+
+  /// Every id in [from, to]: a window that hits [listCap] is split and read again.
+  Future<List<String>> _listAll(DateTime from, DateTime to) async {
+    final ids = await source.listIds(from, to, senders, max: listCap);
+    final span = to.difference(from);
+    if (ids.length < listCap || span <= const Duration(hours: 1)) return ids;
+    final mid = from.add(span ~/ 2);
+    return [...await _listAll(from, mid), ...await _listAll(mid, to)];
+  }
+
+  /// A saved entry explained these mails: mark them used and give a ref-less entry the
+  /// mail's bank ref, in one transaction, so the entry can never explain another mail.
+  Future<void> _absorb(List<(int, PaymentEvidence)> absorbed) async {
+    if (absorbed.isEmpty) return;
+    final byId = {for (final e in await app.repo.entriesBetween(dayKey(absorbed.map((x) => x.$2.at).reduce((a, b) => a.isBefore(b) ? a : b)) - 2, dayKey(app.clock()) + 1)) e.id: e};
+    await app.repo.updateEntries(
+      update: [
+        for (final (id, ev) in absorbed)
+          if (byId[id] case final e? when e.upiRef == null && ev.upiRef != null) e.copyWith(upiRef: ev.upiRef),
+      ],
+      usedMails: [for (final (_, ev) in absorbed) UsedMail(ev.messageId, ev.at)],
+    );
   }
 
   /// Gmail search windows for one sync, oldest first, merged where they overlap and cut
-  /// into [chunk]-sized pieces: each pending payment's own −2/+30 minutes (a day-only one:
-  /// its day) and the Unknown window [unknownFrom, now]; nothing before [start].
+  /// into [chunk]-sized pieces: each pending payment (2 minutes before it to the end of the
+  /// next day: late mails) and the Unknown window [unknownFrom, now]; nothing before [start].
   static List<(DateTime, DateTime)> searchWindows(List<PendingPayment> pending, DateTime now, DateTime start, DateTime unknownFrom) {
     DateTime clip(DateTime t) => t.isBefore(start) ? start : (t.isAfter(now) ? now : t);
     final raw = <(DateTime, DateTime)>[
       (unknownFrom, now),
       for (final p in pending)
-        p.paidAt != null
-            ? (p.paidAt!.subtract(Reconciler.before), p.paidAt!.add(Reconciler.after))
-            : (p.day, DateTime(p.day.year, p.day.month, p.day.day + 1)),
+        // From the payment (or its day) to the end of the next day: a late mail is
+        // still found and suggested, never saved as Unknown while the payment is pending.
+        (p.paidAt?.subtract(Reconciler.before) ?? p.day, DateTime(p.day.year, p.day.month, p.day.day + 2)),
     ];
     final clipped = [for (final (a, b) in raw) (clip(a), clip(b))].where((w) => w.$1.isBefore(w.$2)).toList()
       ..sort((x, y) => x.$1.compareTo(y.$1));
@@ -337,10 +412,10 @@ class ReconcileController extends ChangeNotifier {
   Future<DateTime> _applyRetention(DateTime now) async {
     final due = MailRetention.floorFor(now);
     final stored = DateTime.fromMillisecondsSinceEpoch(await app.repo.getInt(MailRetention.floorKey));
-    if (!stored.isBefore(due)) return stored; // e.g. moved to "now" by a restore
+    if (!stored.isBefore(due)) return _floor = stored; // e.g. moved to "now" by a restore
     await app.repo.deleteUsedMailsBefore(due);
     await app.repo.setInt(MailRetention.floorKey, due.millisecondsSinceEpoch);
-    return due;
+    return _floor = due;
   }
 
   /// Saved (not pending) entries that a mail in [from, to] could describe. A split
@@ -384,10 +459,20 @@ class ReconcileController extends ChangeNotifier {
     if (mails.isEmpty) return;
     if (mails.any((m) => m.isDebit)) await app.ensureMaster(MasterType.expense, Categories.unknown);
     if (mails.any((m) => !m.isDebit)) await app.ensureMaster(MasterType.income, Categories.unknown);
-    await app.saveEntries([
+    await _saveWithMails([
       for (final m in mails) _entryFrom(m, m.isDebit ? EntryKind.expense : EntryKind.income, category: Categories.unknown),
-    ], const []);
-    await app.repo.addUsedMails([for (final m in mails) UsedMail(m.messageId, m.at)]);
+    ], mails);
+  }
+
+  /// Saves entries and marks their mails used in one transaction: a crash in between can
+  /// neither save a mail twice nor lose it. A spending day is no longer a "no spend" day.
+  Future<void> _saveWithMails(List<Entry> entries, List<PaymentEvidence> mails,
+      {List<Person> newPeople = const [], List<int> delete = const []}) async {
+    await app.repo.updateEntries(
+        insert: entries, newPeople: newPeople, delete: delete, usedMails: [for (final m in mails) UsedMail(m.messageId, m.at)]);
+    for (final day in {for (final e in entries) if (e.kind == EntryKind.expense) e.day}) {
+      await app.repo.setNoSpend(day, false);
+    }
   }
 
   static Entry _entryFrom(PaymentEvidence ev, EntryKind kind, {String? category, int? personId}) => Entry(
@@ -402,21 +487,28 @@ class ReconcileController extends ChangeNotifier {
         vpa: ev.vpa != null && !ev.vpa!.contains('*') ? ev.vpa : null, // a masked ID is no use later
       );
 
-  /// Entries still tagged "Unknown", from the floor to today (any month on screen).
-  Future<void> _refreshUnknown() async {
-    if (_refreshing) return;
-    _refreshing = true;
-    try {
-      final now = app.clock();
-      final all = await app.repo.entriesBetween(dayKey(MailRetention.floorFor(now)), dayKey(now));
-      unknownEntries = all
-          .where((e) => e.category == Categories.unknown && (e.kind == EntryKind.expense || e.kind == EntryKind.income))
-          .toList()
-        ..sort((a, b) => b.day != a.day ? b.day.compareTo(a.day) : (b.id ?? 0).compareTo(a.id ?? 0));
-      notifyListeners();
-    } finally {
-      _refreshing = false;
+  /// Reloads [_recent] (pending payments, Unknown entries) from the repository. A call
+  /// while one runs makes it run once more, and waits for that, so nothing goes stale.
+  Future<void> _refresh() {
+    final running = _loading;
+    if (running != null) {
+      _again = true;
+      return running;
     }
+    return _loading = _load().whenComplete(() => _loading = null);
+  }
+
+  Future<void> _load() async {
+    do {
+      _again = false;
+      final now = app.clock();
+      _recent = await app.repo.entriesBetween(dayKey(MailRetention.floorFor(now)), dayKey(now) + 1);
+    } while (_again);
+    unknownEntries = _recent
+        .where((e) => e.category == Categories.unknown && (e.kind == EntryKind.expense || e.kind == EntryKind.income))
+        .toList()
+      ..sort((a, b) => b.day != a.day ? b.day.compareTo(a.day) : (b.id ?? 0).compareTo(a.id ?? 0));
+    notifyListeners();
   }
 
   // ---- To confirm ----
@@ -427,20 +519,29 @@ class ReconcileController extends ChangeNotifier {
         final ev = r.evidence;
         if (e == null) return;
         if (ev == null) {
-          await app.markPaid(app.paymentOf(e));
+          await app.markPaid(_paymentOf(e));
         } else {
           await _markPaid(e.id!, ev);
+          await app.load();
         }
+        await _refresh();
       });
 
   /// "It failed": removes the payment and its split shares. Only on the user's tap.
   Future<bool> markFailed(ReconcileResult r) => _run(() async {
         final e = _pending(r.payment.entryId);
-        if (e != null) await app.removeEntries(app.paymentOf(e));
-        // Only a mail that says "failed" is used up. A success mail stays free: it is a
-        // real debit, so it becomes an Unknown entry next time.
         final ev = r.evidence;
-        if (ev != null && ev.status == EvidenceStatus.failed) await _use(ev);
+        final ids = [if (e != null) for (final x in _paymentOf(e)) x.id!];
+        if (ev != null && ev.status == EvidenceStatus.success) {
+          // The bank says money left: a real debit, just not this payment. Saved now as
+          // Unknown (the next sync may not read that day again), with the delete.
+          await app.ensureMaster(MasterType.expense, Categories.unknown);
+          await _saveWithMails([_entryFrom(ev, EntryKind.expense, category: Categories.unknown)], [ev], delete: ids);
+        } else {
+          await app.repo.updateEntries(delete: ids, usedMails: [if (ev != null) UsedMail(ev.messageId, ev.at)]);
+        }
+        await app.load();
+        await _refresh();
       });
 
   // ---- Unknown ----
@@ -449,8 +550,8 @@ class ReconcileController extends ChangeNotifier {
   Future<bool> tagNew(PaymentEvidence ev, UnknownTag t) => _run(() async {
         _checkDirection(ev.isDebit, t);
         final (entry, people) = _tagged(_entryFrom(ev, ev.isDebit ? EntryKind.expense : EntryKind.income), t);
-        await app.saveEntries([entry], people);
-        await _use(ev);
+        await _saveWithMails([entry], [ev], newPeople: people);
+        await app.load();
         newMails = newMails.where((x) => x.messageId != ev.messageId).toList();
       });
 
@@ -471,10 +572,14 @@ class ReconcileController extends ChangeNotifier {
           await app.repo.updateEntries(delete: [e.id!], insert: [entry], newPeople: people);
         }
         await app.load();
+        await _refresh();
       });
 
   /// "Delete" on an "Unknown" entry (self transfer, logged twice…). Its mail stays used.
-  Future<bool> deleteUnknown(Entry e) => _run(() => app.removeEntries([e]));
+  Future<bool> deleteUnknown(Entry e) => _run(() async {
+        await app.removeEntries([e]);
+        await _refresh();
+      });
 
   static void _checkDirection(bool isDebit, UnknownTag t) {
     if (isDebit && t is! AsExpense) throw ArgumentError('Money went out; tag it as an expense');
@@ -506,13 +611,17 @@ class ReconcileController extends ChangeNotifier {
   Future<void> _markPaid(int entryId, PaymentEvidence ev) async {
     final e = _pending(entryId);
     if (e == null) return;
-    await _use(ev);
-    await app.markPaid(app.paymentOf(e), bankRef: ev.upiRef);
+    // Paid + mail used in one transaction (a crash can't use the mail up and leave the
+    // payment pending).
+    await app.repo.updateEntries(
+      update: [for (final x in _paymentOf(e)) x.copyWith(pending: false, upiRef: ev.upiRef)],
+      usedMails: [UsedMail(ev.messageId, ev.at)],
+    );
   }
 
   Future<void> _use(PaymentEvidence ev) => app.repo.addUsedMails([UsedMail(ev.messageId, ev.at)]);
 
-  Entry? _pending(int id) => app.pendingPayments.where((e) => e.id == id).firstOrNull;
+  Entry? _pending(int id) => _pendingEntries.where((e) => e.id == id).firstOrNull;
 
   /// Runs one action. False when it did not run or failed ([error] says why), so the
   /// view never shows "Saved" for a tap that landed while a sync was running.

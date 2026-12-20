@@ -23,9 +23,14 @@ abstract class BudgetRepository {
 
   /// In one transaction: creates [newPeople] (negative personId placeholders as in
   /// [saveEntries]), replaces each entry of [update] (matched by id), inserts [insert]
-  /// and deletes [delete]. Used to split, re-split or un-split a saved expense.
+  /// and deletes [delete]; records [usedMails] as used. Used to split, re-split or un-split
+  /// a saved expense, and by bank mail sync so an entry and its mail id land together.
   Future<void> updateEntries(
-      {List<Entry> update = const [], List<Entry> insert = const [], List<int> delete = const [], List<Person> newPeople = const []});
+      {List<Entry> update = const [],
+      List<Entry> insert = const [],
+      List<int> delete = const [],
+      List<Person> newPeople = const [],
+      List<UsedMail> usedMails = const []});
 
   /// Deletes every entry of one bulk split. Returns how many were removed.
   Future<int> deleteBatch(int batchId);

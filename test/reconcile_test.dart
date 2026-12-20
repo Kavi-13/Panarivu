@@ -177,7 +177,12 @@ India (Toll-Free): 1800 258 6161'''))!;
     test('self transfer: by name words or by (masked) UPI ID', () {
       PaymentEvidence ev({String? payee, String? vpa}) =>
           PaymentEvidence(messageId: 'x', at: _t, amountPaise: 1260000, sender: 's', payee: payee, vpa: vpa, direction: Direction.inward);
-      expect(MailSync.isSelfTransfer(ev(payee: 'KAVIRAJ P.R'), ['kaviraj']), isTrue);
+      expect(MailSync.isSelfTransfer(ev(payee: 'KAVIRAJ P.R'), ['kaviraj']), isFalse, reason: 'part of a name is not you');
+      expect(MailSync.isSelfTransfer(ev(payee: 'KAVIRAJ S'), ['kaviraj p.r']), isFalse, reason: 'another Kaviraj');
+      expect(MailSync.isSelfTransfer(ev(payee: 'Kaviraj Stores'), ['kaviraj']), isFalse);
+      expect(MailSync.isSelfTransfer(ev(payee: 'P R KAVIRAJ'), ['kaviraj p.r']), isTrue, reason: 'word order and dots ignored');
+      expect(MailSync.isSelfTransfer(ev(vpa: '*****344@ptyes'), ['kavi7344@ptyes']), isFalse, reason: '3 visible characters is too weak');
+      expect(MailSync.isSelfTransfer(ev(vpa: 'kavi7344@ptyes'), ['kavi7344@ptyes']), isTrue);
       expect(MailSync.isSelfTransfer(ev(payee: 'KAVIRAJ P.R'), ['kaviraj p.r']), isTrue);
       expect(MailSync.isSelfTransfer(ev(vpa: '******7344@ptyes'), ['kavi7344@ptyes']), isTrue);
       expect(MailSync.isSelfTransfer(ev(payee: 'Ms Haritha S', vpa: '**********3313@okaxis'), ['kaviraj', 'kavi7344@ptyes']), isFalse);
@@ -212,7 +217,8 @@ India (Toll-Free): 1800 258 6161'''))!;
     test('window is −2 to +30 minutes; amount must be equal', () {
       final p = [pay(1, 5000, at: _t, payee: 'Tea')];
       expect(one(p, [ev('a', 5000, _t.subtract(m(3)), payee: 'Tea')]), Verdict.noEvidence);
-      expect(one(p, [ev('a', 5000, _t.add(m(31)), payee: 'Tea')]), Verdict.noEvidence);
+      expect(one(p, [ev('a', 5000, _t.add(m(31)), payee: 'Tea')]), Verdict.confirmPaid, reason: 'a late mail is only suggested');
+      expect(one(p, [ev('a', 5000, _t.add(const Duration(days: 2)), payee: 'Tea')]), Verdict.noEvidence, reason: 'two days later is not it');
       expect(one(p, [ev('a', 5000, _t.add(m(30)), payee: 'Tea')]), Verdict.autoPaid);
       expect(one(p, [ev('a', 5001, _t, payee: 'Tea')]), Verdict.noEvidence);
     });

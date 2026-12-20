@@ -79,21 +79,35 @@ class MailSync {
       {for (final p in csv.split(',')) p.trim().toLowerCase()}.where((p) => p.length >= 3).toList();
 
   /// A mail to or from one of the user's own names / UPI IDs is a self transfer.
-  /// A UPI ID entry matches the mail's (possibly masked) ID; a name matches when every
-  /// word of it (3+ letters) is a word of the mail's payee ("kaviraj" ~ "KAVIRAJ P.R").
+  /// Strict, because a skipped mail is never read again:
+  /// * a UPI ID matches exactly, or a masked one ("******7344@ptyes") shows at least
+  ///   [selfVisible] characters that end the ID, on the same handle;
+  /// * a name matches the WHOLE payee name, ignoring case, spaces, dots and word order
+  ///   ("Kaviraj P.R" ~ "KAVIRAJ P R" ~ "P.R KAVIRAJ"), never "KAVIRAJ S" or "Kaviraj Stores".
   static bool isSelfTransfer(PaymentEvidence ev, List<String> self) {
+    List<String> words(String s) => (s.toLowerCase().split(RegExp(r'[^a-z0-9]+')).where((w) => w.isNotEmpty).toList()..sort());
+    String joined(String s) => s.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
     for (final t in self) {
       if (t.contains('@')) {
-        if (vpaMatches(t, ev.vpa)) return true;
+        if (_selfVpa(t, ev.vpa)) return true;
         continue;
       }
       final payee = ev.payee;
-      if (payee == null) continue;
-      List<String> words(String s) => s.toLowerCase().split(RegExp(r'[^a-z0-9]+')).where((w) => w.length >= 3).toList();
-      final want = words(t), have = words(payee).toSet();
-      if (want.isNotEmpty && want.every(have.contains)) return true;
+      if (payee == null || joined(t).length < 3) continue;
+      if (joined(t) == joined(payee) || words(t).join(' ') == words(payee).join(' ')) return true;
     }
     return false;
+  }
+
+  static const selfVisible = 4;
+
+  static bool _selfVpa(String mine, String? fromMail) {
+    if (fromMail == null) return false;
+    final m = fromMail.toLowerCase();
+    if (!m.contains('*')) return m == mine;
+    final at = m.lastIndexOf('@');
+    final visible = m.substring(0, at < 0 ? m.length : at).replaceFirst(RegExp(r'^\*+'), '');
+    return visible.length >= selfVisible && vpaMatches(mine, m);
   }
 }
 

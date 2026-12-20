@@ -32,6 +32,12 @@ senders, no keyword search, no learning. Epoch seconds keep the window exact. Se
   mail's possibly masked ID — `*********rge2@okpayaxis` ↔ `euronetrecharge2@okpayaxis`: same
   handle, visible tail ≥3 chars — or payee name similarity);
 * amount + time only → one-tap confirm; failed mail → suggestion only;
+* a **late** mail (after +30 min, on the payment's day or the next, same amount) → one-tap
+  suggestion, never auto and never an Unknown entry while the payment is pending (that would
+  count the money twice). Pending payments come from the repository (floor..today), not
+  the month on screen;
+* "It failed" on a suggested **success** mail deletes the payment and saves that mail as an
+  Unknown entry in the same transaction (money did leave; the next sync may not read it);
 * same-amount payments to the same payee form a group: paired in time order only when the
   group has as many mails as payments; otherwise nothing is guessed.
 
@@ -47,9 +53,14 @@ day to the day after its last; if both sides carry a UPI ref, only an equal ref 
 * **older than 1 hour** → saved automatically as an entry in category **Unknown** (expense,
   Want; or income) with the parsed amount, date, payee, UPI ID and ref. They show in the
   Unknown tab; retag (credit: income or repayment — atomic delete + insert) or Delete.
-* **self transfer** (payee matches an own name — every 3+ letter word — or own UPI ID) →
-  skipped.
-Every handled mail id goes to `used_mails` so it is never fetched again, including mails that
+* **self transfer** → skipped (and never read again, so it is strict): a name must equal the
+  whole payee name ignoring case, dots, spaces and word order ("Kaviraj P.R" ≠ "KAVIRAJ S");
+  a UPI ID must match exactly or show ≥4 characters of a masked ID on the same handle.
+* a mail a **saved entry** explains is marked used and, if the entry has no ref, the entry
+  gets the mail's bank ref (one transaction), so one entry never explains a second mail.
+Entries and their mail ids are written in one transaction (`updateEntries(usedMails:)`).
+Adding a sender or disconnecting Gmail resets coverage: the next sync reads from "Sync from".
+A Gmail window that returns 300 ids is split and read again. Every handled mail id goes to `used_mails` so it is never fetched again, including mails that
 are not payments (OTPs, offers) and failed mails.
 
 **Storage (schema v7).** `used_mails(message_id, mail_at)` — the mail's own received date —

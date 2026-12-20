@@ -52,6 +52,7 @@ class SqfliteRepository implements BudgetRepository {
         if (from < 6) await _addV6Columns(db);
         if (from < 7) await _createV7Tables(db);
       },
+      onOpen: _createV7Tables,
     );
     return SqfliteRepository._(db);
   }
@@ -82,9 +83,11 @@ class SqfliteRepository implements BudgetRepository {
   /// v7: Reconcile. Ids of mails already used (never reused) and the user's sync lists.
   /// Not part of backups: a restore clears used_mails and moves the scan floor to now.
   static Future<void> _createV7Tables(DatabaseExecutor db) async {
-    await db.execute('CREATE TABLE used_mails(message_id TEXT PRIMARY KEY, mail_at INTEGER NOT NULL)');
-    await db.execute('CREATE INDEX idx_used_mails_at ON used_mails(mail_at)');
-    await db.execute('CREATE TABLE mail_lists(list TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(list, value))');
+    // IF NOT EXISTS: an early v7 dev build had mail_senders instead of mail_lists; onOpen
+    // runs this again so such a database still gets every table.
+    await db.execute('CREATE TABLE IF NOT EXISTS used_mails(message_id TEXT PRIMARY KEY, mail_at INTEGER NOT NULL)');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_used_mails_at ON used_mails(mail_at)');
+    await db.execute('CREATE TABLE IF NOT EXISTS mail_lists(list TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(list, value))');
   }
 
   static Future<void> _addV4Columns(DatabaseExecutor db) =>
@@ -205,7 +208,11 @@ class SqfliteRepository implements BudgetRepository {
 
   @override
   Future<void> updateEntries(
-      {List<Entry> update = const [], List<Entry> insert = const [], List<int> delete = const [], List<Person> newPeople = const []}) {
+      {List<Entry> update = const [],
+      List<Entry> insert = const [],
+      List<int> delete = const [],
+      List<Person> newPeople = const [],
+      List<UsedMail> usedMails = const []}) {
     if ([...update, ...insert].any((e) => e.amountPaise <= 0)) return Future.error(ArgumentError('amount must be > 0'));
     return _db.transaction((txn) async {
       final ids = <int>[];
@@ -226,6 +233,10 @@ class SqfliteRepository implements BudgetRepository {
       }
       for (final e in insert) {
         await txn.insert('entries', resolve(e).toMap()..remove('id'));
+      }
+      for (final m in usedMails) {
+        await txn.insert('used_mails', {'message_id': m.messageId, 'mail_at': m.mailAt.millisecondsSinceEpoch},
+            conflictAlgorithm: ConflictAlgorithm.ignore);
       }
     });
   }

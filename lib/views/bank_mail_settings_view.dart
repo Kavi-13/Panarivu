@@ -100,7 +100,7 @@ class _BankMailSettingsViewState extends State<BankMailSettingsView> {
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               CardTitle('Self transfers'),
               const SizedBox(height: AppSpace.xs),
-              Text('Your own names and UPI IDs, separated by commas. Mails to or from them are skipped, '
+              Text('Your own names (exactly as the bank writes them) and UPI IDs, separated by commas. Mails to or from them are skipped, '
                   'so moving money between your accounts is not counted as income or spending.', style: AppText.small),
               const SizedBox(height: AppSpace.sm),
               TextField(controller: _self, decoration: const InputDecoration(hintText: 'Kaviraj P.R, kavi7344@ptyes')),
@@ -122,16 +122,15 @@ class _BankMailSettingsViewState extends State<BankMailSettingsView> {
                 title: const Text('Sync from'),
                 subtitle: Text('Mail before this date is never read. Up to 3 months back '
                     '(from ${dayShort.format(c.earliestSyncFrom)}).'),
-                trailing: Text(c.syncFrom == null ? 'Not set' : dayShort.format(c.syncFrom!), style: AppText.num),
+                trailing: Text(c.syncFrom == null ? 'Not set' : dayShort.format(c.syncFromShown), style: AppText.num),
                 onTap: c.busy
                     ? null
                     : () async {
-                        final today = dateOnly(c.app.clock());
                         final d = await showDatePicker(
                           context: context,
-                          initialDate: c.syncFrom ?? today,
+                          initialDate: c.syncFromShown,
                           firstDate: c.earliestSyncFrom,
-                          lastDate: today,
+                          lastDate: c.today,
                         );
                         if (d != null) await _save(() => c.setSyncFrom(d), 'Syncing from ${dayShort.format(d)}');
                       },

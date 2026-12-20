@@ -45,7 +45,11 @@ class MemoryRepository implements BudgetRepository {
 
   @override
   Future<void> updateEntries(
-      {List<Entry> update = const [], List<Entry> insert = const [], List<int> delete = const [], List<Person> newPeople = const []}) async {
+      {List<Entry> update = const [],
+      List<Entry> insert = const [],
+      List<int> delete = const [],
+      List<Person> newPeople = const [],
+      List<UsedMail> usedMails = const []}) async {
     if ([...update, ...insert].any((e) => e.amountPaise <= 0)) throw ArgumentError('amount must be > 0');
     final missing = update.where((u) => !_entries.any((e) => e.id == u.id));
     if (missing.isNotEmpty) throw StateError('entry ${missing.first.id} not found');
@@ -68,6 +72,7 @@ class MemoryRepository implements BudgetRepository {
     for (final e in insert) {
       _entries.add(resolve(e).copyWith(id: _nextEntry++));
     }
+    await addUsedMails(usedMails);
   }
 
   @override

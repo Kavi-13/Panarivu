@@ -43,7 +43,7 @@ class FakeMail implements PaymentEmailSource {
   Future<List<String>> listIds(DateTime from, DateTime to, List<String> senders, {int max = 300}) async {
     if (failWith != null) throw failWith!;
     windows.add((from, to));
-    return [for (final m in mails.reversed) if (!m.receivedAt.isBefore(from) && !m.receivedAt.isAfter(to)) m.id];
+    return [for (final m in mails.reversed) if (!m.receivedAt.isBefore(from) && !m.receivedAt.isAfter(to)) m.id].take(max).toList();
   }
 
   @override
@@ -384,17 +384,19 @@ void main() {
   });
 
   group('review fixes (controller)', () {
-    test('"It failed" on a success mail keeps the mail free: it shows as unknown next time', () async {
+    test('"It failed" on a success mail saves that debit as Unknown right away (the next sync may not read it)', () async {
       await pending('milk@okaxis', 'Santhi Milks', 50, _paidAt);
       final c = await connected(FakeMail([
         RawEmail(id: 'a', from: _hdfc, subject: 'Debit alert', body: 'INR 50.00 debited from A/c XX1234. UPI Ref 123456789012', receivedAt: _paidAt),
       ]));
       expect(c.toConfirm.single.verdict, Verdict.confirmPaid);
       expect(await c.markFailed(c.toConfirm.single), isTrue);
-      expect(await repo.usedMailIds(['a']), isEmpty);
-      now = now.add(const Duration(minutes: 5));
+      expect(c.toConfirm, isEmpty);
+      expect(await repo.usedMailIds(['a']), {'a'});
+      expect(c.unknownEntries.single.amountPaise, 5000);
+      now = now.add(const Duration(hours: 2));
       await c.scan();
-      expect(c.newMails.single.messageId, 'a', reason: 'still inside the grace hour');
+      expect(c.unknownEntries, hasLength(1), reason: 'never saved twice');
     });
 
     test('a monthly bulk salary explains its credit mail', () async {
@@ -420,10 +422,77 @@ void main() {
       final p3 = PendingPayment(entryId: 3, totalPaise: 1, day: DateTime(2026, 12, 15)); // day only, inside the 7 days
       final w = ReconcileController.searchWindows([p1, p2, p3], now, DateTime(2026, 11, 19), now.subtract(const Duration(days: 3)));
       expect(w, [
-        (DateTime(2026, 11, 25, 8, 58), DateTime(2026, 11, 25, 9, 50)),
-        (DateTime(2026, 12, 15), DateTime(2026, 12, 16)),
-        (now.subtract(const Duration(days: 3)), now),
+        (DateTime(2026, 11, 25, 8, 58), DateTime(2026, 11, 27)), // to the end of the next day: late mails
+        (DateTime(2026, 12, 15), now), // the day-only payment merges with the Unknown window
       ]);
+    });
+
+    test('a mail later than +30 min is suggested for the pending payment, never saved as Unknown', () async {
+      await pending('tea@ybl', 'Tea', 50, _paidAt);
+      now = DateTime(2026, 12, 19, 13);
+      final c = await connected(FakeMail([debit('late', '50.00', 'tea@ybl', 'TEA STALL', _paidAt.add(const Duration(minutes: 70)))]));
+      expect(c.toConfirm.single.verdict, Verdict.confirmPaid);
+      expect(c.toConfirm.single.evidence!.messageId, 'late');
+      expect(c.unknownCount, 0);
+      expect(await repo.usedMailIds(['late']), isEmpty);
+      expect(await c.confirmPaid(c.toConfirm.single), isTrue);
+      expect(app.pendingPayments, isEmpty);
+      expect(await repo.usedMailIds(['late']), {'late'});
+    });
+
+    test('a pending payment of another month is seen while an old month is on screen', () async {
+      await pending('tea@ybl', 'Tea', 50, _paidAt);
+      await app.showMonthOf(DateTime(2026, 6, 1));
+      expect(app.pendingPayments, isEmpty, reason: 'the screen shows June');
+      final c = await connected(FakeMail([debit('a', '50.00', 'tea@ybl', 'TEA STALL', _paidAt.add(const Duration(minutes: 1)))]));
+      expect(c.autoConfirmed.single.evidence!.messageId, 'a');
+      expect(c.unknownCount, 0);
+    });
+
+    test('a saved entry explains one mail only, ever: the mail is used and its ref stamped', () async {
+      await app.saveEntries([Entry(kind: EntryKind.expense, amountPaise: 5000, day: dayKey(DateTime(2026, 12, 18)), category: 'Food & groceries')], const []);
+      final mail = FakeMail([debit('m1', '50.00', 'shop@ybl', 'SHOP', DateTime(2026, 12, 18, 8), ref: '111111111111')]);
+      final c = await connected(mail);
+      expect(c.unknownCount, 0);
+      expect(await repo.usedMailIds(['m1']), {'m1'});
+      final e = (await repo.entriesBetween(dayKey(DateTime(2026, 12, 18)), dayKey(DateTime(2026, 12, 18)))).single;
+      expect(e.upiRef, '111111111111');
+      // A second ₹50 the next morning is a new debit, not "explained" by the same entry.
+      mail.mails.add(debit('m2', '50.00', 'shop@ybl', 'SHOP', DateTime(2026, 12, 19, 8), ref: '222222222222'));
+      now = DateTime(2026, 12, 19, 10, 5);
+      await c.scan();
+      expect(c.unknownEntries.single.upiRef, '222222222222');
+    });
+
+    test('adding a sender or disconnecting reads again from "Sync from"', () async {
+      final mail = FakeMail();
+      final c = await connected(mail);
+      now = now.add(const Duration(hours: 3));
+      mail.windows.clear();
+      await c.scan();
+      expect(mail.windows.first.$1, isNot(c.syncFromShown), reason: 'only since the last sync');
+      expect(await c.saveSenders('alerts@hdfcbank.bank.in, alerts@axis.bank.in'), isTrue);
+      now = now.add(const Duration(hours: 3));
+      mail.windows.clear();
+      await c.scan();
+      expect(mail.windows.first.$1, c.syncFromShown);
+    });
+
+    test('a window that fills the result cap is split, so no mail is dropped', () async {
+      final mail = FakeMail([
+        for (var i = 0; i < ReconcileController.listCap + 5; i++)
+          RawEmail(id: 'n$i', from: _hdfc, subject: 'Offer', body: 'Hello', receivedAt: now.subtract(Duration(minutes: 10 + i))),
+      ]);
+      await connected(mail);
+      expect(mail.gets.toSet(), hasLength(ReconcileController.listCap + 5));
+    });
+
+    test('"Sync from" behind the floor is shown (and used) as the floor', () async {
+      final c = await connected(FakeMail());
+      await repo.setInt(MailSettings.syncFrom, DateTime(2026, 9, 1).millisecondsSinceEpoch);
+      now = DateTime(2027, 1, 5, 10);
+      await c.init();
+      expect(c.syncFromShown, DateTime(2026, 10));
     });
   });
 
