@@ -1,6 +1,7 @@
 import '../models/backup.dart';
 import '../models/categories.dart';
 import '../models/entry.dart';
+import '../models/goals.dart';
 import '../models/reconcile/mail_link.dart';
 import 'repository.dart';
 
@@ -14,6 +15,8 @@ class MemoryRepository implements BudgetRepository {
   final Set<int> _noSpend = {};
   final Map<String, int> _settings = {};
   int _nextEntry = 1, _nextPerson = 1;
+  final List<Goal> _goals = [];
+  int _nextGoal = 1;
 
   @override
   Future<List<Entry>> entriesBetween(int fromDay, int toDay) async =>
@@ -115,9 +118,9 @@ class MemoryRepository implements BudgetRepository {
 
   @override
   Future<BudgetCategory> addCategory(String name, Need kind,
-      {MasterType type = MasterType.expense, Liquidity? liquidity}) async {
+      {MasterType type = MasterType.expense, Liquidity? liquidity, MeasureUnit unit = MeasureUnit.rupees}) async {
     if (_taken(name, type)) throw DuplicateCategoryError(name, type);
-    final c = BudgetCategory(id: _nextCategory++, type: type, name: name, kind: kind, liquidity: liquidity);
+    final c = BudgetCategory(id: _nextCategory++, type: type, name: name, kind: kind, liquidity: liquidity, unit: unit);
     _categories.add(c);
     return c;
   }
@@ -131,7 +134,15 @@ class MemoryRepository implements BudgetRepository {
     final oldName = _categories[i].name;
     _categories[i] = BudgetCategory(
         id: c.id, type: type, name: c.name, kind: c.kind, liquidity: c.liquidity,
-        archived: c.archived, isObligation: c.isObligation);
+        unit: c.unit, archived: c.archived, isObligation: c.isObligation);
+    if (oldName != c.name && type == MasterType.investment) {
+      for (var j = 0; j < _goals.length; j++) {
+        final g = _goals[j];
+        _goals[j] = g.copyWith(targets: [
+          for (final t in g.targets) t.category == oldName ? GoalTarget(category: c.name, amount: t.amount) : t,
+        ]);
+      }
+    }
     if (oldName != c.name) {
       for (var j = 0; j < _entries.length; j++) {
         final e = _entries[j];
@@ -222,6 +233,44 @@ class MemoryRepository implements BudgetRepository {
 
   // ---- backup ----
 
+  // ---- goals ----
+
+  @override
+  Future<List<Goal>> goals() async =>
+      [..._goals]..sort((a, b) => a.targetDay != b.targetDay ? a.targetDay.compareTo(b.targetDay) : a.id!.compareTo(b.id!));
+
+  @override
+  Future<Goal> saveGoal(Goal goal) async {
+    _checkGoal(goal);
+    final id = goal.id;
+    if (id == null) {
+      final g = goal.copyWith(id: _nextGoal++, targets: [...goal.targets]);
+      _goals.add(g);
+      return g;
+    }
+    final i = _goals.indexWhere((g) => g.id == id);
+    if (i < 0) throw StateError('No goal with id $id');
+    return _goals[i] = goal.copyWith(targets: [...goal.targets]);
+  }
+
+  /// The same rules the SQLite tables enforce (CHECK and UNIQUE), so both stores agree.
+  static void _checkGoal(Goal g) {
+    if (g.targetDay <= g.startDay) throw ArgumentError('Goal target date must be after its start date');
+    final seen = <String>{};
+    for (final t in g.targets) {
+      if (t.amount <= 0) throw ArgumentError('Goal target amount must be positive');
+      if (!seen.add(t.category.toLowerCase())) throw ArgumentError('Goal target categories must be unique');
+    }
+  }
+
+  @override
+  Future<void> deleteGoal(int id) async {
+    _goals.removeWhere((g) => g.id == id);
+    for (var j = 0; j < _entries.length; j++) {
+      if (_entries[j].goalId == id) _entries[j] = _entries[j].copyWith(clearGoal: true);
+    }
+  }
+
   /// Same schema version the SQLite store writes, so backups move between them.
   static const schemaVersion = dataSchemaVersion;
 
@@ -238,6 +287,7 @@ class MemoryRepository implements BudgetRepository {
         },
         noSpend: {..._noSpend},
         settings: Map.of(_settings)..removeWhere((k, _) => MailSettings.deviceState.contains(k)), // device state, not data
+        goals: [..._goals]..sort((a, b) => a.id!.compareTo(b.id!)),
       );
 
   @override
@@ -262,6 +312,9 @@ class MemoryRepository implements BudgetRepository {
       if (e.personId != null && !personIds.contains(e.personId)) throw ArgumentError('unknown person ${e.personId}');
     }
     if (s.budgets.values.any((m) => m.values.any((v) => v <= 0))) throw ArgumentError('limit must be > 0');
+    final goalIds = {for (final g in s.goals) g.id};
+    if (s.goals.any((g) => g.id == null) || goalIds.length != s.goals.length) throw ArgumentError('goals need unique ids');
+    if (s.entries.any((e) => e.goalId != null && !goalIds.contains(e.goalId))) throw ArgumentError('unknown goal');
 
     _people
       ..clear()
@@ -278,6 +331,9 @@ class MemoryRepository implements BudgetRepository {
     _noSpend
       ..clear()
       ..addAll(s.noSpend);
+    _goals
+      ..clear()
+      ..addAll(s.goals);
     _settings
       ..clear()
       ..addAll(s.settings)
@@ -289,5 +345,6 @@ class MemoryRepository implements BudgetRepository {
     _nextPerson = next(s.people.map((p) => p.id));
     _nextCategory = next(s.categories.map((c) => c.id));
     _nextEntry = next(s.entries.map((e) => e.id));
+    _nextGoal = next(s.goals.map((g) => g.id));
   }
 }

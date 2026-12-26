@@ -116,7 +116,8 @@ extension LinkOptions on AppController {
           Liquidity.growth => 'Growth',
           Liquidity.locked => 'Locked',
         };
-        return put > 0 ? '$liq · ${inr(put)} put in' : liq;
+        final unit = c.unit == MeasureUnit.grams ? ' · in grams' : '';
+        return put > 0 ? '$liq$unit · ${inr(put)} put in' : '$liq$unit';
     }
   }
 

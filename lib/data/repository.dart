@@ -3,11 +3,12 @@ import '../models/categories.dart';
 
 export '../models/categories.dart' show DuplicateCategoryError;
 import '../models/entry.dart';
+import '../models/goals.dart';
 import '../models/reconcile/mail_link.dart';
 
 /// Version of the stored data layout. SQLite migrates up to it; backups record it
 /// and a backup from a newer version is refused.
-const dataSchemaVersion = 7;
+const dataSchemaVersion = 8;
 
 /// Storage contract. Views never see this; controllers do.
 /// A future Google Sheets sync is another implementation or a decorator of this.
@@ -49,12 +50,24 @@ abstract class BudgetRepository {
 
   /// Creates a master record. Names are unique per [type], ignoring case:
   /// throws [DuplicateCategoryError] on a clash.
+  /// [unit] matters for investment types only (gold and silver are counted in grams).
   Future<BudgetCategory> addCategory(String name, Need kind,
-      {MasterType type = MasterType.expense, Liquidity? liquidity});
+      {MasterType type = MasterType.expense, Liquidity? liquidity, MeasureUnit unit = MeasureUnit.rupees});
 
-  /// Renames / re-tags a category (Need/Want, archived, isObligation). A rename also
-  /// updates past entries and budgets in one transaction. Throws [DuplicateCategoryError] on a name clash.
+  /// Renames / re-tags a category (Need/Want, archived, isObligation, unit). A rename also
+  /// updates past entries, budgets and goal targets in one transaction. Throws [DuplicateCategoryError] on a name clash.
   Future<void> updateCategory(BudgetCategory category);
+
+  // ---- savings goals ----
+  /// Every goal with its targets, nearest target date first.
+  Future<List<Goal>> goals();
+
+  /// Creates a goal (no id) or replaces one, targets included, in one transaction.
+  /// Returns it with its id. Throws [StateError] for an unknown id.
+  Future<Goal> saveGoal(Goal goal);
+
+  /// Deletes a goal; its investments stay, no longer linked to it.
+  Future<void> deleteGoal(int id);
 
   // ---- budgets are per month (monthKey = yyyymm) ----
   Future<Map<String, int>> budgets(int monthKey);

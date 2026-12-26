@@ -57,6 +57,8 @@ class _MasterEditorDialogState extends State<_MasterEditorDialog> {
   late bool _obligation = widget.existing?.isObligation ?? false;
   late Liquidity _liquidity = widget.existing?.liquidity ?? Categories.liquidityOf(widget.initialName);
   bool _liquidityTouched = false;
+  late MeasureUnit _unit = widget.existing?.unit ?? Categories.unitOf(widget.initialName);
+  bool _unitTouched = false;
   bool _touched = false;
   bool _busy = false;
   String? _serverError;
@@ -103,7 +105,8 @@ class _MasterEditorDialogState extends State<_MasterEditorDialog> {
   Future<BudgetCategory> _create() async {
     final app = widget.app;
     final liq = _type == MasterType.investment ? _liquidity : null;
-    final c = await app.addCategory(_name.text, _kind, type: _type, liquidity: liq);
+    final c = await app.addCategory(_name.text, _kind,
+        type: _type, liquidity: liq, unit: _type == MasterType.investment ? _unit : null);
     return _obligation ? _update(c.copyWith(isObligation: true)) : c;
   }
 
@@ -118,6 +121,7 @@ class _MasterEditorDialogState extends State<_MasterEditorDialog> {
             kind: _kind,
             isObligation: _obligation,
             liquidity: _type == MasterType.investment ? _liquidity : null,
+            unit: _type == MasterType.investment ? _unit : null,
           )));
   }
 
@@ -171,6 +175,29 @@ class _MasterEditorDialogState extends State<_MasterEditorDialog> {
             ),
             const SizedBox(height: AppSpace.xs),
             Text(_liquidity.hint, style: AppText.label),
+            const SizedBox(height: AppSpace.md),
+            Text('Counted in', style: AppText.label),
+            const SizedBox(height: AppSpace.xs),
+            SegmentedButton<MeasureUnit>(
+              segments: [for (final u in MeasureUnit.values) ButtonSegment(value: u, label: Text(u.label))],
+              selected: {_unit},
+              showSelectedIcon: false,
+              onSelectionChanged: _busy
+                  ? null
+                  : (v) => setState(() {
+                        _unit = v.first;
+                        _unitTouched = true;
+                      }),
+              style: segmentedStyle,
+            ),
+            const SizedBox(height: AppSpace.xs),
+            Text(
+                _unit == MeasureUnit.grams
+                    ? 'You enter the grams bought with each investment (gold, silver). Goals count grams.'
+                    : 'Goals count the money put in.',
+                style: AppText.label),
+            if (_existing != null && _unit != _existing!.unit)
+              Text('Past investments are not converted.', style: AppText.label.copyWith(color: AppColors.warn)),
           ],
       };
 
@@ -197,6 +224,9 @@ class _MasterEditorDialogState extends State<_MasterEditorDialog> {
               // A new investment type follows the suggested default until the user picks one.
               if (_type == MasterType.investment && e == null && !_liquidityTouched) {
                 _liquidity = Categories.liquidityOf(Categories.cleanName(_name.text));
+              }
+              if (_type == MasterType.investment && e == null && !_unitTouched) {
+                _unit = Categories.unitOf(Categories.cleanName(_name.text));
               }
             }),
             onSubmitted: (_) => _save(),

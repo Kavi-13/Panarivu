@@ -389,6 +389,7 @@ class _RowEditor extends StatelessWidget {
             onPressed: () => c.removeRow(s, i),
           ),
         ),
+        if (row.kind == EntryKind.investment) _InvestExtras(section: s, index: i),
         const SizedBox(height: AppSpace.xs),
         _NoteField(section: s, index: i),
         if (error != null)
@@ -486,6 +487,72 @@ class _NoteFieldState extends State<_NoteField> {
               ),
           ]),
         ),
+    ]);
+  }
+}
+
+/// Investment rows: grams bought (gram types such as gold and silver) and the goal
+/// the money is kept for, as chips. The only goal that fits is picked already.
+class _InvestExtras extends StatefulWidget {
+  final EntrySection section;
+  final int index;
+  const _InvestExtras({required this.section, required this.index});
+
+  @override
+  State<_InvestExtras> createState() => _InvestExtrasState();
+}
+
+class _InvestExtrasState extends State<_InvestExtras> {
+  late final TextEditingController _grams;
+
+  @override
+  void initState() {
+    super.initState();
+    _grams = TextEditingController(text: context.read<QuickEntryController>().rows[widget.section]![widget.index].gramsText);
+  }
+
+  @override
+  void dispose() {
+    _grams.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.watch<QuickEntryController>();
+    final s = widget.section, i = widget.index;
+    final row = c.rows[s]![i];
+    if (row.gramsText != _grams.text) _grams.text = row.gramsText; // cleared after save
+    final goals = c.goalsFor(row);
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (row.needsGrams) ...[
+        const SizedBox(height: AppSpace.sm),
+        TextField(
+          controller: _grams,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: InputDecoration(
+            isDense: true,
+            labelText: 'Grams of ${row.category} bought',
+            suffixText: 'g',
+            prefixIcon: Icon(Icons.scale_outlined, size: 18, color: AppColors.muted),
+            prefixIconConstraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+          ),
+          onChanged: (v) => c.setGrams(s, i, v),
+        ),
+      ],
+      if (goals.isNotEmpty) ...[
+        const SizedBox(height: AppSpace.sm),
+        Text('For goal', style: AppText.label),
+        Wrap(spacing: AppSpace.xs, children: [
+          for (final g in goals)
+            ChoiceChip(
+              label: Text(g.name),
+              selected: row.goalId == g.id,
+              onSelected: (_) => c.setGoal(s, i, g.id),
+            ),
+          ChoiceChip(label: const Text('No goal'), selected: row.goalId == null, onSelected: (_) => c.setGoal(s, i, null)),
+        ]),
+      ],
     ]);
   }
 }

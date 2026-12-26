@@ -7,6 +7,7 @@ import '../models/notes.dart';
 import '../models/bulk_split.dart';
 import '../models/categories.dart';
 import '../models/entry.dart';
+import '../models/goals.dart';
 import '../models/insights.dart';
 import '../models/investment_summary.dart';
 import '../models/dues.dart';
@@ -84,6 +85,10 @@ class AppController extends ChangeNotifier {
   late Ledger ledger;
   late InvestmentSummary investment;
 
+  /// Savings goals (nearest target date first) and their progress, same order.
+  List<Goal> goals = [];
+  List<GoalProgress> goalProgress = [];
+
   /// The Insights feed: mindset metrics merged with the plain rules, risks first, at most 5.
   late List<Insight> insights;
 
@@ -114,6 +119,7 @@ class AppController extends ChangeNotifier {
       repo.getInt(SettingKeys.payday, fallback: SettingKeys.paydayDefault),
       Future.wait([for (final b in MindsetReport.banded) repo.getInt(SettingKeys.mindsetLevel(b.id))]),
       repo.getInt(SettingKeys.autoLimit, fallback: 1),
+      repo.goals(),
     ]);
     if (m != month) return; // user moved on while loading
     _trendEntries = results[0] as List<Entry>;
@@ -130,6 +136,7 @@ class AppController extends ChangeNotifier {
     payday = results[9] as int;
     final stored = results[10] as List<int>;
     autoLimitOn = results[11] as int == 1;
+    goals = results[12] as List<Goal>;
     _shownLevels = {
       for (final (i, b) in MindsetReport.banded.indexed)
         if (stored[i] > 0 && stored[i] <= InsightLevel.values.length) b: InsightLevel.values[stored[i] - 1],
@@ -213,6 +220,8 @@ class AppController extends ChangeNotifier {
       previousScore: previous.score.score,
     );
     insights = MindsetInsights.feed(report: mindset, legacy: legacy);
+    // Goals are measured against today, whichever month is being viewed.
+    goalProgress = [for (final g in goals) GoalProgress.of(g, _investments, unitOf, today)];
   }
 
   /// Mindset inputs as of [asOf] (13 calendar months ending at its month).
@@ -583,13 +592,16 @@ class AppController extends ChangeNotifier {
   /// Creates a master record (default: an expense category). Throws [ArgumentError] for an
   /// empty/too-long name and [DuplicateCategoryError] when the name is taken in that type.
   /// Investment types without a [liquidity] get the suggestion default.
+  /// Investment types without a [unit] get the suggestion default (grams for gold and silver).
   Future<BudgetCategory> addCategory(String name, Need kind,
-      {MasterType type = MasterType.expense, Liquidity? liquidity}) async {
+      {MasterType type = MasterType.expense, Liquidity? liquidity, MeasureUnit? unit}) async {
     final clean = Categories.cleanName(name);
     if (clean == null) throw ArgumentError('Name must be 1–${Categories.maxNameLength} characters');
+    final inv = type == MasterType.investment;
     final c = await repo.addCategory(clean, kind,
         type: type,
-        liquidity: type == MasterType.investment ? (liquidity ?? Categories.liquidityOf(clean)) : null);
+        liquidity: inv ? (liquidity ?? Categories.liquidityOf(clean)) : null,
+        unit: inv ? (unit ?? Categories.unitOf(clean)) : MeasureUnit.rupees);
     await load();
     return c;
   }
@@ -601,9 +613,22 @@ class AppController extends ChangeNotifier {
 
   /// Rename, re-tag or archive/unarchive any master record. A rename carries past
   /// entries (and, for expense categories, budgets) along.
+  /// Throws [ArgumentError] (message for the user) for a bad name, or for a unit change on
+  /// an investment type that goals or weighed investments already depend on: their stored
+  /// numbers would change meaning (8 g would read as ₹80).
   Future<void> updateCategory(BudgetCategory c) async {
     final clean = Categories.cleanName(c.name);
     if (clean == null) throw ArgumentError('Name must be 1–${Categories.maxNameLength} characters');
+    final old = masters.where((m) => m.id == c.id).firstOrNull;
+    if (old != null && old.type == MasterType.investment && old.unit != c.unit) {
+      final name = old.name.toLowerCase();
+      final inGoal = goals.any((g) => g.needs(old.name));
+      final weighed = _investments.any((e) => e.quantityMg != null && e.category?.toLowerCase() == name);
+      if (inGoal || weighed) {
+        throw ArgumentError('${old.name} is ${inGoal ? 'used by a goal' : 'already counted in grams'}, '
+            'so its unit can\'t change. Make a new investment type instead.');
+      }
+    }
     await repo.updateCategory(c.copyWith(name: clean));
     await load();
   }
@@ -661,4 +686,41 @@ class AppController extends ChangeNotifier {
   /// Marks an expense category as a fixed obligation (EMI, loan, rent) for FOIR (A10).
   Future<void> setCategoryObligation(BudgetCategory c, bool isObligation) =>
       updateCategory(c.copyWith(isObligation: isObligation));
+
+  // ---- savings goals ----
+
+  /// What an investment type is counted in (rupees for unknown names).
+  MeasureUnit unitOf(String category) => masterNamed(MasterType.investment, category)?.unit ?? MeasureUnit.rupees;
+
+  /// Goals pinned to the Home board, with their progress (nearest target date first, at most 3).
+  List<GoalProgress> get homeGoals {
+    final pinned = Goals.forHome(goals).map((g) => g.id).toSet();
+    return [for (final p in goalProgress) if (pinned.contains(p.goal.id)) p];
+  }
+
+  GoalProgress? progressOf(int goalId) => goalProgress.where((p) => p.goal.id == goalId).firstOrNull;
+
+  /// Goals an investment of [category] made on [day] can be kept for.
+  List<Goal> goalsForInvestment(String category, DateTime day) => Goals.forInvestment(goals, category, dayKey(day),
+      done: {for (final p in goalProgress) if (p.status == GoalStatus.done) p.goal.id!});
+
+  /// Saves a new or changed goal. Returns null when saved, else the reason it was not.
+  Future<String?> saveGoal(Goal goal) async {
+    final g = goal.copyWith(name: goal.name.trim().replaceAll(RegExp(r'\s+'), ' '));
+    final why = Goals.check(g);
+    if (why != null) return why;
+    await repo.saveGoal(g);
+    await load();
+    return null;
+  }
+
+  Future<void> setGoalOnHome(Goal goal, bool on) async {
+    await repo.saveGoal(goal.copyWith(onHome: on));
+    await load();
+  }
+
+  Future<void> deleteGoal(int id) async {
+    await repo.deleteGoal(id);
+    await load();
+  }
 }

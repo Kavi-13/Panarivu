@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../core/format.dart';
 import '../models/categories.dart';
 import '../models/entry.dart';
+import '../models/goals.dart';
 import '../models/settlement.dart';
 import 'app_controller.dart';
 
@@ -71,9 +72,22 @@ class DraftRow {
   ExtraIs? extraIs;
   int? earlierDay;
   String earlierNote = '';
-  DraftRow({required this.kind, this.category, this.person, this.amountText = '', this.note = ''});
+
+  /// Investment rows: grams bought (gram types only) and the goal it is kept for.
+  String gramsText = '';
+  int? goalId;
+
+  /// Looks up what an investment type is counted in (given by the controller). Read live,
+  /// so a unit changed while the sheet is open is followed.
+  final MeasureUnit Function(String category)? unitOfType;
+  DraftRow({required this.kind, this.category, this.person, this.amountText = '', this.note = '', this.unitOfType});
+
+  /// Investment of a type counted in grams: the grams bought are required.
+  bool get needsGrams =>
+      kind == EntryKind.investment && category != null && unitOfType?.call(category!) == MeasureUnit.grams;
 
   int? get amount => parsePaise(amountText);
+  int? get quantityMg => needsGrams ? parseMg(gramsText) : null;
   bool get isBlank => amountText.trim().isEmpty && person == null;
 
   /// Null when OK; a short reason otherwise. Blank rows are ignored, not errors.
@@ -82,6 +96,7 @@ class DraftRow {
     if (amount == null) return 'Enter an amount';
     if (kind.needsCategory && category == null) return 'Pick a category';
     if (kind.needsPerson && person == null) return 'Pick a person';
+    if (needsGrams && quantityMg == null) return 'Enter the grams bought';
     return null;
   }
 }
@@ -103,7 +118,7 @@ class QuickEntryController extends ChangeNotifier {
   }
 
   DraftRow _newRow(EntrySection s) =>
-      DraftRow(kind: s.kinds.first);
+      DraftRow(kind: s.kinds.first, unitOfType: app.unitOf);
 
   /// Link-field choices for a section: the user's active records of its master type.
   List<String> categoriesFor(EntrySection s) {
@@ -175,7 +190,32 @@ class QuickEntryController extends ChangeNotifier {
   }
 
   void setCategory(EntrySection s, int i, String c) {
-    rows[s]![i].category = c;
+    final r = rows[s]![i]..category = c;
+    if (r.kind == EntryKind.investment) {
+      // Keep a goal that still fits; otherwise pick the only one that does (or none).
+      final fit = goalsFor(r);
+      if (!fit.any((g) => g.id == r.goalId)) r.goalId = fit.length == 1 ? fit.single.id : null;
+    }
+    notifyListeners();
+  }
+
+  /// What an investment row's type is counted in.
+  MeasureUnit unitOf(DraftRow r) => r.category == null ? MeasureUnit.rupees : app.unitOf(r.category!);
+
+  /// Goals an investment row can be kept for (its type, open on this day).
+  List<Goal> goalsFor(DraftRow r) =>
+      r.kind != EntryKind.investment || r.category == null ? const [] : app.goalsForInvestment(r.category!, day);
+
+  /// Grams typed for an investment row; the field keeps its own text. No rebuild needed
+  /// beyond clearing a shown error.
+  void setGrams(EntrySection s, int i, String text) {
+    rows[s]![i].gramsText = text;
+    if (showErrors) notifyListeners();
+  }
+
+  /// The goal an investment row is kept for (null: no goal).
+  void setGoal(EntrySection s, int i, int? goalId) {
+    rows[s]![i].goalId = goalId;
     notifyListeners();
   }
 
@@ -368,6 +408,8 @@ class QuickEntryController extends ChangeNotifier {
               category: r.kind.needsCategory ? r.category : null,
               personId: r.kind.needsPerson ? personIdFor(r.person!) : null,
               note: r.note.trim(),
+              quantityMg: r.kind == EntryKind.investment ? r.quantityMg : null,
+              goalId: r.kind == EntryKind.investment ? r.goalId : null,
             ),
     ];
     saving = true;

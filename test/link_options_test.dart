@@ -236,7 +236,8 @@ void main() {
           reason: 'Food, Rent, Outing and archived Shopping exist');
       expect(app.linkSuggestions(LinkTarget.incomeSource), ['Business', 'Gift', 'Other'],
           reason: 'Salary, AU and archived "family" exist');
-      expect(app.linkSuggestions(LinkTarget.investmentType), ['Digital gold', 'NPS', 'Other']);
+      expect(app.linkSuggestions(LinkTarget.investmentType),
+          ['Gold', 'Silver', 'Digital gold', 'Cash', 'Chit fund', 'NPS', 'Other']);
       expect(app.linkSuggestions(LinkTarget.person), isEmpty);
     });
 

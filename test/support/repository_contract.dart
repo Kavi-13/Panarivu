@@ -2,6 +2,7 @@ import 'package:budget_tracker/data/repository.dart';
 import 'package:budget_tracker/models/backup.dart';
 import 'package:budget_tracker/models/categories.dart';
 import 'package:budget_tracker/models/entry.dart';
+import 'package:budget_tracker/models/goals.dart';
 import 'package:budget_tracker/models/reconcile/mail_link.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -515,6 +516,118 @@ void repositoryContract(Future<BudgetRepository> Function() open) {
     });
   });
 
+  group('goals, units and grams', () {
+    Entry gold(int mg, int day, {int? goal}) => Entry(
+        kind: EntryKind.investment, amountPaise: rs(7800), day: day, category: 'Gold', quantityMg: mg, goalId: goal);
+    Goal wedding({int? id, List<GoalTarget>? targets}) => Goal(
+          id: id,
+          name: "Amma & Appa's 60th wedding",
+          startDay: nov(1),
+          targetDay: nov(1) + 600,
+          onHome: true,
+          targets: targets ?? const [GoalTarget(category: 'Gold', amount: 8000), GoalTarget(category: 'Cash', amount: 6000000)],
+        );
+
+    test('an investment type keeps its unit; changing it is saved', () async {
+      final g = await repo.addCategory('Gold', Need.want, type: MasterType.investment, unit: MeasureUnit.grams);
+      await repo.addCategory('Cash', Need.want, type: MasterType.investment);
+      final byName = {for (final c in await repo.categories()) c.name: c};
+      expect(byName['Gold']!.unit, MeasureUnit.grams);
+      expect(byName['Cash']!.unit, MeasureUnit.rupees, reason: 'rupees by default');
+      expect(g.unit, MeasureUnit.grams);
+      await repo.updateCategory(byName['Gold']!.copyWith(unit: MeasureUnit.rupees));
+      expect((await repo.categories()).firstWhere((c) => c.name == 'Gold').unit, MeasureUnit.rupees);
+    });
+
+    test('saveGoal refuses what the database rules forbid and saves nothing', () async {
+      for (final bad in [
+        wedding().copyWith(targetDay: nov(1)), // target not after start
+        wedding(targets: const [GoalTarget(category: 'Gold', amount: 0)]),
+        wedding(targets: const [GoalTarget(category: 'Gold', amount: 1), GoalTarget(category: 'gold', amount: 2)]),
+      ]) {
+        await expectLater(repo.saveGoal(bad), throwsA(anything));
+      }
+      expect(await repo.goals(), isEmpty);
+    });
+
+    test('an investment keeps its grams and goal', () async {
+      await repo.saveEntries([gold(1500, nov(2), goal: 3), exp(10, n(2))]);
+      final i = (await repo.entriesOfKinds({EntryKind.investment})).single;
+      expect(i.quantityMg, 1500);
+      expect(i.goalId, 3);
+      final x = (await repo.entriesOfKinds({EntryKind.expense})).single;
+      expect(x.quantityMg, isNull);
+      expect(x.goalId, isNull);
+    });
+
+    test('saveGoal creates a goal with its targets, then replaces it on update', () async {
+      expect(await repo.goals(), isEmpty);
+      final saved = await repo.saveGoal(wedding());
+      expect(saved.id, isNotNull);
+      final read = (await repo.goals()).single;
+      expect(read.name, "Amma & Appa's 60th wedding");
+      expect(read.onHome, isTrue);
+      expect(read.targets, const [GoalTarget(category: 'Gold', amount: 8000), GoalTarget(category: 'Cash', amount: 6000000)]);
+      await repo.saveGoal(read.copyWith(onHome: false, targets: const [GoalTarget(category: 'Silver', amount: 250000)]));
+      final again = (await repo.goals()).single;
+      expect(again.id, saved.id);
+      expect(again.onHome, isFalse);
+      expect(again.targets, const [GoalTarget(category: 'Silver', amount: 250000)]);
+    });
+
+    test('goals come nearest target date first; updating an unknown goal fails', () async {
+      await repo.saveGoal(wedding().copyWith(name: 'Later', targetDay: nov(1) + 900));
+      await repo.saveGoal(wedding().copyWith(name: 'Sooner', targetDay: nov(1) + 100));
+      expect([for (final g in await repo.goals()) g.name], ['Sooner', 'Later']);
+      await expectLater(repo.saveGoal(wedding(id: 999)), throwsStateError);
+    });
+
+    test('renaming an investment type carries goal targets along', () async {
+      final g = await repo.addCategory('Gold', Need.want, type: MasterType.investment, unit: MeasureUnit.grams);
+      await repo.addCategory('Gold', Need.want); // an expense category of the same name stays apart
+      await repo.saveGoal(wedding());
+      await repo.updateCategory(g.copyWith(name: 'Gold 22K'));
+      expect((await repo.goals()).single.targets.first.category, 'Gold 22K');
+    });
+
+    test('deleteGoal removes it and unlinks its investments; the entries stay', () async {
+      final goal = await repo.saveGoal(wedding());
+      final other = await repo.saveGoal(wedding().copyWith(name: 'Other'));
+      await repo.saveEntries([gold(1000, nov(3), goal: goal.id), gold(500, nov(4), goal: other.id)]);
+      await repo.deleteGoal(goal.id!);
+      expect([for (final g in await repo.goals()) g.id], [other.id]);
+      final entries = await repo.entriesOfKinds({EntryKind.investment});
+      expect(entries.length, 2);
+      expect({for (final e in entries) e.quantityMg: e.goalId}, {1000: null, 500: other.id});
+    });
+
+    test('backup keeps goals, units, grams and links', () async {
+      await repo.addCategory('Gold', Need.want, type: MasterType.investment, unit: MeasureUnit.grams);
+      final goal = await repo.saveGoal(wedding());
+      await repo.saveEntries([gold(1500, nov(2), goal: goal.id)]);
+      final snap = await repo.exportAll();
+      expect(snap.goals.single.targets.length, 2);
+      final fresh = await open();
+      await fresh.importAll(snap);
+      expect([for (final g in await fresh.goals()) g.toMap()], [for (final g in snap.goals) g.toMap()]);
+      expect((await fresh.categories()).single.unit, MeasureUnit.grams);
+      final i = (await fresh.entriesOfKinds({EntryKind.investment})).single;
+      expect((i.quantityMg, i.goalId), (1500, goal.id));
+      final next = await fresh.saveGoal(wedding().copyWith(name: 'New'));
+      expect(next.id, isNot(goal.id), reason: 'new goals get fresh ids after a restore');
+    });
+
+    test('a restore whose investment points to a missing goal is refused; current data stays', () async {
+      final kept = await repo.saveGoal(wedding());
+      await repo.saveEntries([gold(1000, nov(3), goal: kept.id)]);
+      final before = await repo.exportAll();
+      final broken = before.copyWith(goals: const []); // the entry still points to the goal
+      await expectLater(repo.importAll(broken), throwsA(anything));
+      expect([for (final g in await repo.goals()) g.id], [kept.id]);
+      expect((await repo.entriesOfKinds({EntryKind.investment})).single.goalId, kept.id);
+    });
+  });
+
   group('backup', () {
     Map<String, Object?> plain(BackupSnapshot s) => {
           'schema': s.schema,
@@ -524,6 +637,7 @@ void repositoryContract(Future<BudgetRepository> Function() open) {
           'budgets': s.budgets,
           'no_spend': s.noSpend,
           'settings': s.settings,
+          'goals': [for (final g in s.goals) g.toMap()],
         };
 
     test('exportAll → importAll into a fresh repo gives identical data', () async {

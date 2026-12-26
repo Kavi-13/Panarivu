@@ -43,6 +43,12 @@ class Entry {
   /// can be shown, changed or removed as one.
   final int? splitGroup;
 
+  /// Investments in a gram category (gold, silver): the weight bought, in milligrams.
+  final int? quantityMg;
+
+  /// Investments only: the goal this money (or weight) is kept for.
+  final int? goalId;
+
   const Entry({
     this.id,
     required this.kind,
@@ -57,6 +63,8 @@ class Entry {
     this.vpa,
     this.pending = false,
     this.splitGroup,
+    this.quantityMg,
+    this.goalId,
   });
 
   bool get isBulk => batchId != null;
@@ -80,7 +88,7 @@ class Entry {
   bool get isSplit => splitGroup != null;
 
   Entry copyWith({int? id, int? personId, String? category, int? amountPaise, bool? pending, int? splitGroup,
-          String? upiRef, bool clearSplit = false}) =>
+          String? upiRef, bool clearSplit = false, int? goalId, bool clearGoal = false}) =>
       Entry(
         id: id ?? this.id,
         kind: kind,
@@ -95,6 +103,8 @@ class Entry {
         vpa: vpa,
         pending: pending ?? this.pending,
         splitGroup: clearSplit ? null : splitGroup ?? this.splitGroup,
+        quantityMg: quantityMg,
+        goalId: clearGoal ? null : goalId ?? this.goalId,
       );
 
   Map<String, Object?> toMap() => {
@@ -111,6 +121,8 @@ class Entry {
         'vpa': vpa,
         'pending': pending ? 1 : 0,
         'split_group': splitGroup,
+        'quantity_mg': quantityMg,
+        'goal_id': goalId,
       };
 
   factory Entry.fromMap(Map<String, Object?> m) => Entry(
@@ -127,6 +139,8 @@ class Entry {
         vpa: m['vpa'] as String?,
         pending: (m['pending'] as int? ?? 0) == 1,
         splitGroup: m['split_group'] as int?,
+        quantityMg: m['quantity_mg'] as int?,
+        goalId: m['goal_id'] as int?,
       );
 }
 

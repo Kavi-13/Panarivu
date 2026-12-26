@@ -1,3 +1,5 @@
+import '../core/format.dart';
+
 /// Master data (like Frappe DocTypes) that entries link to. All are user-created
 /// records ([BudgetCategory]); the lists in [Categories] are only one-tap suggestions.
 enum Need { need, want }
@@ -14,6 +16,22 @@ extension MasterTypeX on MasterType {
 /// liquid: safe and at hand · growth: sellable but volatile · locked: long lock-in.
 enum Liquidity { liquid, growth, locked }
 
+/// What an investment type is counted in: money (paise) or weight (milligrams, shown as
+/// grams). Gold and silver are bought by weight, so a goal of "8 g gold" counts grams.
+enum MeasureUnit { rupees, grams }
+
+extension MeasureUnitX on MeasureUnit {
+  String get label => const ['₹ Rupees', 'Grams'][index];
+  String get short => const ['₹', 'g'][index];
+
+  /// [amount] is paise for rupees and milligrams for grams.
+  String format(int amount) => this == MeasureUnit.grams ? grams(amount) : inr(amount);
+
+  /// Plain text for an input field ("8", "60000").
+  String inputText(int amount) => this == MeasureUnit.grams ? gramsText(amount) : rupeesText(amount);
+  int? parse(String text) => this == MeasureUnit.grams ? parseMg(text) : parsePaise(text);
+}
+
 /// One master record: an expense category (with Need/Want), an income source or an
 /// investment type (with its [liquidity]). Names are unique per [type], ignoring case.
 class BudgetCategory {
@@ -22,6 +40,9 @@ class BudgetCategory {
   final String name;
   final Need kind; // meaningful for expense categories only
   final Liquidity? liquidity; // investment types only
+
+  /// Investment types only: counted in rupees (default) or grams.
+  final MeasureUnit unit;
   final bool archived; // hidden from pickers; history keeps it
 
   /// A fixed obligation (EMI, loan repayment, rent if the user chooses).
@@ -34,17 +55,20 @@ class BudgetCategory {
     required this.name,
     this.kind = Need.want,
     this.liquidity,
+    this.unit = MeasureUnit.rupees,
     this.archived = false,
     this.isObligation = false,
   });
 
-  BudgetCategory copyWith({String? name, Need? kind, Liquidity? liquidity, bool? archived, bool? isObligation}) =>
+  BudgetCategory copyWith(
+          {String? name, Need? kind, Liquidity? liquidity, MeasureUnit? unit, bool? archived, bool? isObligation}) =>
       BudgetCategory(
         id: id,
         type: type,
         name: name ?? this.name,
         kind: kind ?? this.kind,
         liquidity: liquidity ?? this.liquidity,
+        unit: unit ?? this.unit,
         archived: archived ?? this.archived,
         isObligation: isObligation ?? this.isObligation,
       );
@@ -55,6 +79,7 @@ class BudgetCategory {
         'name': name,
         'kind': kind.name,
         'liquidity': liquidity?.name,
+        'unit': unit == MeasureUnit.rupees ? null : unit.name,
         'archived': archived ? 1 : 0,
         'obligation': isObligation ? 1 : 0,
       };
@@ -64,6 +89,7 @@ class BudgetCategory {
         name: m['name'] as String,
         kind: Need.values.byName(m['kind'] as String),
         liquidity: m['liquidity'] == null ? null : Liquidity.values.byName(m['liquidity'] as String),
+        unit: m['unit'] == null ? MeasureUnit.rupees : MeasureUnit.values.byName(m['unit'] as String),
         archived: (m['archived'] as int? ?? 0) == 1,
         isObligation: (m['obligation'] as int? ?? 0) == 1,
       );
@@ -99,7 +125,11 @@ class Categories {
     'Stocks',
     'PPF',
     'FD / RD',
+    'Gold',
+    'Silver',
     'Digital gold',
+    'Cash',
+    'Chit fund',
     'NPS',
     'Other',
   ];
@@ -114,10 +144,22 @@ class Categories {
     'Stocks': Liquidity.growth,
     'PPF': Liquidity.locked,
     'FD / RD': Liquidity.liquid,
+    'Gold': Liquidity.growth,
+    'Silver': Liquidity.growth,
     'Digital gold': Liquidity.growth,
+    'Cash': Liquidity.liquid,
+    'Chit fund': Liquidity.locked,
     'NPS': Liquidity.locked,
     'Other': Liquidity.growth,
   };
+
+  /// Suggested investment types bought by weight. Everything else defaults to rupees;
+  /// the real unit is each record's [BudgetCategory.unit].
+  static const gramTypes = {'gold', 'silver', 'digital gold'};
+
+  /// Default unit for a new investment type of this name.
+  static MeasureUnit unitOf(String? category) =>
+      gramTypes.contains(category?.toLowerCase()) ? MeasureUnit.grams : MeasureUnit.rupees;
 
   /// Default liquidity for a suggested investment type; unknown names count as growth.
   /// Real values come from each investment-type record ([BudgetCategory.liquidity]).

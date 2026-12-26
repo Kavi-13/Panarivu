@@ -1,6 +1,6 @@
 # Panarivu: handoff for a new chat session
 
-Read this first, then `CLAUDE.md`. Last updated 2026-12-19, version 1.10.2.
+Read this first, then `CLAUDE.md`. Last updated 2026-12-26, version 1.11.0.
 
 ## Owner's standing rules (always)
 
@@ -20,7 +20,7 @@ Read this first, then `CLAUDE.md`. Last updated 2026-12-19, version 1.10.2.
 
 ```bash
 export PATH=/opt/flutter/bin:$PATH ANDROID_HOME=/opt/android-sdk
-flutter analyze && flutter test            # 716 tests at 1.10.2
+flutter analyze && flutter test            # 865 tests at 1.11.0
 flutter build apk --release --split-per-abi --split-debug-info=build/debug-info
 ```
 
@@ -35,6 +35,7 @@ Screenshots: `flutter test tool/screenshots/screens_test.dart --update-goldens` 
 | 1.10.0 | S1 calmer This month: headline = lower of limit/cash per day (M7, `lib/models/month_headline.dart`), More (N) → detail page, Home uses the same headline |
 | 1.10.1 | Paytm, PhonePe and other known UPI apps listed by package (`MainActivity.KNOWN_UPI_APPS` + `<queries>`) |
 | 1.10.2 | Step-by-step box before opening a gallery-route app (Paytm refuses shared QR images) |
+| 1.11.0 | **Goals** (schema **v8**): name, start and target date, any number of targets (investment type + amount). A type is counted in ₹ or **grams** (`BudgetCategory.unit`; Gold, Silver and Digital gold suggest grams; grams stored as integer mg). Add investment asks for grams and offers goal chips (only goal fitting: picked; 2+: choose; none: hidden; No goal allowed). Track on Home: up to 3, nearest date first. Past the date: "Date passed", keeps counting. One goal per investment entry. Code: `models/goals.dart`, `controllers/goal_edit_controller.dart`, `views/goals_view.dart`, `views/widgets/goal_card.dart`. Design: claude.ai artifact "Goals" (design canvas) |
 
 Also on the branch: CI release workflow (`.github/workflows/android.yml`, needs 4 signing
 secrets), README with marketing, team brief (`docs/marketing/team-brief/`), product context
@@ -44,7 +45,8 @@ secrets), README with marketing, team brief (`docs/marketing/team-brief/`), prod
 
 * `concepts_brief.md`: decisions D1–D5. Gold rate is **manual** (Goodreturns terms forbid
   copying; open the page + type the rate). Viewpoint names: Kaaval, Valarchi, Mathippu,
-  Paarambariyam. One category may fund several goals with shares.
+  Paarambariyam. One category may fund several goals with shares. *(1.11.0 shipped the simpler
+  owner-approved rule instead: one goal per investment entry; shares can come later.)*
 * `design_draft_s1.md`: S1 design (shipped); "Review Resolutions" section wins.
 * `HANDOFF.md` there: next slices S2 goals (rupees, schema v7, backup tables optional on decode),
   S3 gold/land, S4 month plan + month-end question, S5 viewpoints, S6 gold fetch (needs permission).
@@ -55,6 +57,6 @@ secrets), README with marketing, team brief (`docs/marketing/team-brief/`), prod
 * Payment confirmation: **Gmail Reconcile v2** (owner-approved design, 2026-12-20): two tabs
   (To confirm / Unknown), no duplicate knock-off via used-mail ids, 3-month rule, schema **v7**
   (`used_mails`, `mail_lists`). Settings → Bank mail sync (on/off, senders, self transfers,
-  Sync from, last sync); unmatched mails older than 1 hour are saved as **Unknown** entries. **Goals slice S2 now needs schema v8.** Needs Google Cloud setup
+  Sync from, last sync); unmatched mails older than 1 hour are saved as **Unknown** entries. Needs Google Cloud setup
   + real mail samples: `docs/design/reconcile-notes.md`.
 * SMS research: `docs/research_sms_and_statement_import.md`.

@@ -42,6 +42,25 @@ int? parsePaise(String text) {
   return paise > 0 ? paise : null;
 }
 
+/// Grams from milligrams, up to 3 decimals, trailing zeros dropped: 3500 → "3.5 g".
+String grams(int mg) => '${gramsText(mg)} g';
+
+/// Milligrams as plain grams for an input field: 3500 → "3.5", 8000 → "8".
+String gramsText(int mg) {
+  final whole = mg ~/ 1000, frac = (mg % 1000).toString().padLeft(3, '0').replaceAll(RegExp(r'0+$'), '');
+  return frac.isEmpty ? '$whole' : '$whole.$frac';
+}
+
+/// "3.5" grams → 3500 mg. Null when empty, invalid, not positive or finer than 1 mg.
+int? parseMg(String text) {
+  final t = text.replaceAll(',', '').trim();
+  if (!RegExp(r'^\d{1,7}(\.\d{0,3})?$').hasMatch(t)) return null;
+  final parts = t.split('.');
+  final frac = parts.length > 1 ? parts[1].padRight(3, '0') : '000';
+  final mg = int.parse(parts[0]) * 1000 + int.parse(frac);
+  return mg > 0 ? mg : null;
+}
+
 String pct(double ratio) => '${(ratio * 100).round()}%';
 
 /// Like [pct] but with one decimal under 10%, so ₹151 of ₹29,850 reads "0.5%", not "1%".
@@ -61,6 +80,7 @@ String oneDecimal(double v) => _trim(v);
 final monthTitle = DateFormat('MMMM y');
 final dayTitle = DateFormat('EEE, d MMM');
 final dayShort = DateFormat('d MMM');
+final dayShortYear = DateFormat('d MMM y');
 final timeShort = DateFormat('h:mm a');
 final monthShort = DateFormat('MMM');
 

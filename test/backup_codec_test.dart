@@ -5,6 +5,7 @@ import 'package:budget_tracker/data/repository.dart';
 import 'package:budget_tracker/models/backup.dart';
 import 'package:budget_tracker/models/categories.dart';
 import 'package:budget_tracker/models/entry.dart';
+import 'package:budget_tracker/models/goals.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/backup_fixtures.dart';
@@ -18,6 +19,7 @@ Map<String, Object?> plain(BackupSnapshot s) => {
       'budgets': s.budgets,
       'no_spend': s.noSpend,
       'settings': s.settings,
+      'goals': [for (final g in s.goals) g.toMap()],
     };
 
 BackupSnapshot decode(String text, {int maxSchema = dataSchemaVersion}) =>
@@ -176,5 +178,54 @@ void main() {
         expect(e.toString(), e.message);
       }
     });
+  });
+
+  group('goals (schema 8)', () {
+    const goal = Goal(
+        id: 4,
+        name: "Amma & Appa's 60th wedding",
+        startDay: 20454,
+        targetDay: 21000,
+        onHome: true,
+        targets: [GoalTarget(category: 'Gold', amount: 8000), GoalTarget(category: 'Cash', amount: 6000000)]);
+    final gold = BudgetCategory(id: 90, type: MasterType.investment, name: 'Gold', unit: MeasureUnit.grams);
+    const bought = Entry(
+        id: 900, kind: EntryKind.investment, amountPaise: 780000, day: 20500, category: 'Gold', quantityMg: 1000, goalId: 4);
+
+    BackupSnapshot withGoal() => BackupSnapshot(
+        schema: dataSchemaVersion,
+        exportedAt: DateTime.utc(2026, 12, 26),
+        categories: [gold],
+        entries: [bought],
+        goals: const [goal]);
+
+    test('goals, units, grams and goal links survive encode → decode', () {
+      final s = withGoal();
+      expect(plain(decode(BackupCodec.encode(s))), plain(s));
+    });
+
+    test('a backup from before goals (no goals section) reads with none', () {
+      final j = jsonDecode(BackupCodec.encode(withGoal())) as Map<String, dynamic>;
+      final d = j['data'] as Map<String, dynamic>;
+      d.remove('goals');
+      (d['entries'] as List).clear();
+      j['schema'] = 7;
+      final s = decode(jsonEncode(j));
+      expect(s.goals, isEmpty);
+      expect(s.categories.single.unit, MeasureUnit.grams);
+    });
+
+    void broken(void Function(Map<String, dynamic> data) edit) {
+      final j = jsonDecode(BackupCodec.encode(withGoal())) as Map<String, dynamic>;
+      edit(j['data'] as Map<String, dynamic>);
+      expect(() => decode(jsonEncode(j)), throwsA(isA<BackupError>().having((e) => e.kind, 'kind', BackupErrorKind.badRow)));
+    }
+
+    test('an entry pointing to a missing goal is refused', () => broken((d) => (d['goals'] as List).clear()));
+    test('a goal with no targets is refused', () => broken((d) => ((d['goals'] as List).first as Map)['targets'] = []));
+    test('a target of zero is refused',
+        () => broken((d) => (((d['goals'] as List).first as Map)['targets'] as List).first['amount'] = 0));
+    test('a zero weight is refused', () => broken((d) => ((d['entries'] as List).first as Map)['quantity_mg'] = 0));
+    test('an unknown unit is refused', () => broken((d) => ((d['categories'] as List).first as Map)['unit'] = 'kg'));
   });
 }

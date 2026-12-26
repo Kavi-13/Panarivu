@@ -5,6 +5,7 @@ import '../core/format.dart';
 import '../models/backup.dart';
 import '../models/categories.dart';
 import '../models/entry.dart';
+import '../models/goals.dart';
 import '../models/reconcile/mail_link.dart';
 import 'repository.dart';
 
@@ -40,6 +41,7 @@ class SqfliteRepository implements BudgetRepository {
         await _migrateToV5(db);
         await _addV6Columns(db);
         await _createV7Tables(db);
+        await _migrateToV8(db);
       },
       onUpgrade: (db, from, to) async {
         if (from < 2) await _migrateV1toV2(db, monthKey(now ?? DateTime.now()));
@@ -51,6 +53,7 @@ class SqfliteRepository implements BudgetRepository {
         if (from < 5) await _migrateToV5(db);
         if (from < 6) await _addV6Columns(db);
         if (from < 7) await _createV7Tables(db);
+        if (from < 8) await _migrateToV8(db);
       },
       onOpen: _createV7Tables,
     );
@@ -89,6 +92,30 @@ class SqfliteRepository implements BudgetRepository {
     await db.execute('CREATE INDEX IF NOT EXISTS idx_used_mails_at ON used_mails(mail_at)');
     await db.execute('CREATE TABLE IF NOT EXISTS mail_lists(list TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(list, value))');
   }
+
+  /// v8: savings goals. Investment types get a unit (grams for gold/silver), investments
+  /// the weight bought and the goal they are kept for. entries.goal_id has no foreign
+  /// key (like split_group): deleting a goal clears it in the same transaction.
+  static Future<void> _migrateToV8(Database db) => db.transaction((txn) async {
+        await txn.execute('ALTER TABLE categories ADD COLUMN unit TEXT');
+        await txn.execute('ALTER TABLE entries ADD COLUMN quantity_mg INTEGER CHECK(quantity_mg IS NULL OR quantity_mg > 0)');
+        await txn.execute('ALTER TABLE entries ADD COLUMN goal_id INTEGER');
+        await txn.execute('CREATE INDEX idx_entries_goal ON entries(goal_id)');
+        await txn.execute('''CREATE TABLE goals(
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          name TEXT NOT NULL,
+          start_day INTEGER NOT NULL,
+          target_day INTEGER NOT NULL,
+          on_home INTEGER NOT NULL DEFAULT 0,
+          CHECK(target_day > start_day))''');
+        await txn.execute('''CREATE TABLE goal_targets(
+          goal_id INTEGER NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+          pos INTEGER NOT NULL,
+          category TEXT NOT NULL COLLATE NOCASE,
+          amount INTEGER NOT NULL CHECK(amount > 0),
+          PRIMARY KEY(goal_id, pos),
+          UNIQUE(goal_id, category))''');
+      });
 
   static Future<void> _addV4Columns(DatabaseExecutor db) =>
       db.execute('ALTER TABLE categories ADD COLUMN obligation INTEGER NOT NULL DEFAULT 0');
@@ -268,11 +295,11 @@ class SqfliteRepository implements BudgetRepository {
 
   @override
   Future<BudgetCategory> addCategory(String name, Need kind,
-      {MasterType type = MasterType.expense, Liquidity? liquidity}) async {
-    final c = BudgetCategory(type: type, name: name, kind: kind, liquidity: liquidity);
+      {MasterType type = MasterType.expense, Liquidity? liquidity, MeasureUnit unit = MeasureUnit.rupees}) async {
+    final c = BudgetCategory(type: type, name: name, kind: kind, liquidity: liquidity, unit: unit);
     try {
       final id = await _db.insert('categories', c.toMap()..remove('id'));
-      return BudgetCategory(id: id, type: type, name: name, kind: kind, liquidity: liquidity);
+      return BudgetCategory(id: id, type: type, name: name, kind: kind, liquidity: liquidity, unit: unit);
     } on DatabaseException catch (e) {
       if (e.isUniqueConstraintError()) throw DuplicateCategoryError(name, type);
       rethrow;
@@ -297,6 +324,9 @@ class SqfliteRepository implements BudgetRepository {
           if (type == MasterType.expense) {
             await txn.update('budgets', {'category': c.name}, where: 'category = ?', whereArgs: [oldName]);
           }
+          if (type == MasterType.investment) {
+            await txn.update('goal_targets', {'category': c.name}, where: 'category = ?', whereArgs: [oldName]);
+          }
         }
       });
     } on DatabaseException catch (e) {
@@ -304,6 +334,50 @@ class SqfliteRepository implements BudgetRepository {
       rethrow;
     }
   }
+
+  // ---- goals ----
+
+  static Future<List<Goal>> _readGoals(DatabaseExecutor db, {String orderBy = 'target_day, id'}) async {
+    final targets = <int, List<GoalTarget>>{};
+    for (final r in await db.query('goal_targets', orderBy: 'goal_id, pos')) {
+      targets.putIfAbsent(r['goal_id'] as int, () => []).add(GoalTarget(category: r['category'] as String, amount: r['amount'] as int));
+    }
+    return [
+      for (final r in await db.query('goals', orderBy: orderBy))
+        Goal.fromMap({...r, 'targets': const []}).copyWith(targets: targets[r['id']] ?? const []),
+    ];
+  }
+
+  static Future<void> _writeTargets(DatabaseExecutor txn, int goalId, List<GoalTarget> targets) async {
+    await txn.delete('goal_targets', where: 'goal_id = ?', whereArgs: [goalId]);
+    for (final (i, t) in targets.indexed) {
+      await txn.insert('goal_targets', {'goal_id': goalId, 'pos': i, 'category': t.category, 'amount': t.amount});
+    }
+  }
+
+  static Map<String, Object?> _goalRow(Goal g) => g.toMap()..remove('targets');
+
+  @override
+  Future<List<Goal>> goals() => _readGoals(_db);
+
+  @override
+  Future<Goal> saveGoal(Goal goal) => _db.transaction((txn) async {
+        var id = goal.id;
+        if (id == null) {
+          id = await txn.insert('goals', _goalRow(goal)..remove('id'));
+        } else {
+          final n = await txn.update('goals', _goalRow(goal)..remove('id'), where: 'id = ?', whereArgs: [id]);
+          if (n != 1) throw StateError('No goal with id $id');
+        }
+        await _writeTargets(txn, id, goal.targets);
+        return goal.copyWith(id: id);
+      });
+
+  @override
+  Future<void> deleteGoal(int id) => _db.transaction((txn) async {
+        await txn.update('entries', {'goal_id': null}, where: 'goal_id = ?', whereArgs: [id]);
+        await txn.delete('goals', where: 'id = ?', whereArgs: [id]); // targets go with it (ON DELETE CASCADE)
+      });
 
   // ---- monthly budgets ----
 
@@ -439,6 +513,7 @@ class SqfliteRepository implements BudgetRepository {
             for (final r in await txn.query('settings'))
               if (!MailSettings.deviceState.contains(r['key'])) r['key'] as String: r['value'] as int, // device state, not data
           },
+          goals: await _readGoals(txn, orderBy: 'id'),
         );
       });
 
@@ -447,7 +522,7 @@ class SqfliteRepository implements BudgetRepository {
         // Children first (entries → people), then everything else.
         // Used-mail ids belong to the old data: clear them, and (below) never search
         // Gmail before the restore, so old mails don't come back as "unknown".
-        for (final t in ['entries', 'people', 'categories', 'budgets', 'no_spend', 'settings', 'used_mails']) {
+        for (final t in ['entries', 'people', 'categories', 'budgets', 'no_spend', 'settings', 'used_mails', 'goal_targets', 'goals']) {
           await txn.delete(t);
         }
         final batch = txn.batch();
@@ -473,6 +548,16 @@ class SqfliteRepository implements BudgetRepository {
           batch.insert('settings', {'key': kv.key, 'value': kv.value});
         }
         batch.insert('settings', {'key': MailRetention.floorKey, 'value': DateTime.now().millisecondsSinceEpoch});
+        for (final g in s.goals) {
+          batch.insert('goals', _goalRow(g));
+          for (final (i, t) in g.targets.indexed) {
+            batch.insert('goal_targets', {'goal_id': g.id, 'pos': i, 'category': t.category, 'amount': t.amount});
+          }
+        }
         await batch.commit(noResult: true);
+        final goalIds = {for (final g in s.goals) g.id};
+        if (s.entries.any((e) => e.goalId != null && !goalIds.contains(e.goalId))) {
+          throw ArgumentError('an entry points to a missing goal'); // rolls the restore back
+        }
       });
 }

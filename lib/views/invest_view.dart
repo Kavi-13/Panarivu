@@ -11,6 +11,7 @@ import 'widgets/bar_chart.dart';
 import 'widgets/common.dart';
 import 'widgets/data_table_sheet.dart';
 import 'widgets/split_bar.dart';
+import 'goals_view.dart';
 
 /// What you have put in (never market prices), emergency fund and holdings.
 class InvestView extends StatelessWidget {
@@ -38,6 +39,24 @@ class InvestView extends StatelessWidget {
         onRefresh: app.load,
         children: [
           _HeroCard(inv: inv),
+          AppCard(
+            onTap: () => openGoals(context),
+            child: Row(children: [
+              Icon(Icons.flag_outlined, color: AppColors.invest),
+              const SizedBox(width: AppSpace.md),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('Goals', style: AppText.cardTitle),
+                  Text(
+                      app.goals.isEmpty
+                          ? 'Save toward a date: money, gold or silver grams'
+                          : '${app.goals.length} ${app.goals.length == 1 ? 'goal' : 'goals'} · ${app.homeGoals.length} on Home',
+                      style: AppText.small),
+                ]),
+              ),
+              Icon(Icons.chevron_right, color: AppColors.muted),
+            ]),
+          ),
           _EmergencyCard(inv: inv),
           AppCard(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

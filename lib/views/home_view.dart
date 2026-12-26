@@ -16,6 +16,8 @@ import 'pay_view.dart';
 import 'quick_entry_view.dart';
 import 'reconcile_view.dart';
 import 'widgets/common.dart';
+import 'widgets/goal_card.dart';
+import 'goals_view.dart';
 import 'widgets/copy_limits_button.dart';
 import 'widgets/day_calendar.dart';
 import 'widgets/month_bar.dart';
@@ -110,6 +112,7 @@ class HomeView extends StatelessWidget {
             ]),
           ),
           const _BudgetCard(),
+          for (final p in app.homeGoals) GoalCard(p, highlight: true, onTap: () => openGoals(context)),
           const _InvestCard(),
           PairRow(
             StatTile(

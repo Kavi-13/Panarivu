@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'categories.dart';
 import 'entry.dart';
+import 'goals.dart';
 
 /// Everything the app stores, as one value: what a backup file holds.
 /// Money stays integer paise; days are day keys, months are yyyymm keys.
@@ -20,6 +21,9 @@ class BackupSnapshot {
   final Set<int> noSpend;
   final Map<String, int> settings;
 
+  /// Savings goals with their targets (schema 8+; older backups have none).
+  final List<Goal> goals;
+
   const BackupSnapshot({
     required this.schema,
     required this.exportedAt,
@@ -29,9 +33,10 @@ class BackupSnapshot {
     this.budgets = const {},
     this.noSpend = const {},
     this.settings = const {},
+    this.goals = const [],
   });
 
-  BackupSnapshot copyWith({Map<String, int>? settings, DateTime? exportedAt}) => BackupSnapshot(
+  BackupSnapshot copyWith({Map<String, int>? settings, DateTime? exportedAt, List<Goal>? goals}) => BackupSnapshot(
         schema: schema,
         exportedAt: exportedAt ?? this.exportedAt,
         people: people,
@@ -40,6 +45,7 @@ class BackupSnapshot {
         budgets: budgets,
         noSpend: noSpend,
         settings: settings ?? this.settings,
+        goals: goals ?? this.goals,
       );
 
   /// First and last day key that has an entry or a no-spend mark (null when empty).
@@ -69,7 +75,8 @@ class BackupError implements Exception {
 }
 
 /// Reads and writes the versioned backup JSON:
-/// `{app, format, schema, exportedAt, data: {people, categories, entries, budgets, no_spend, settings}}`.
+/// `{app, format, schema, exportedAt, data: {people, categories, entries, budgets, no_spend, settings, goals}}`.
+/// `goals` is optional: backups made before schema 8 have none.
 class BackupCodec {
   BackupCodec._();
 
@@ -95,6 +102,7 @@ class BackupCodec {
           ],
           'no_spend': [...s.noSpend.toList()..sort()],
           'settings': s.settings,
+          'goals': [for (final g in s.goals) g.toMap()],
         },
       });
 
@@ -153,6 +161,7 @@ class BackupCodec {
         liquidity: _enum(Liquidity.values, r, 'liquidity', t, nullable: true),
         archived: _flag(r, 'archived', t),
         isObligation: _flag(r, 'obligation', t),
+        unit: _enum(MeasureUnit.values, r, 'unit', t, nullable: true) ?? MeasureUnit.rupees,
       );
     });
     _unique(categories.map((c) => c.id!), 'categories');
@@ -175,7 +184,10 @@ class BackupCodec {
         vpa: _str(r, 'vpa', t, nullable: true),
         pending: _flag(r, 'pending', t),
         splitGroup: _int(r, 'split_group', t, nullable: true),
+        quantityMg: _int(r, 'quantity_mg', t, nullable: true),
+        goalId: _int(r, 'goal_id', t, nullable: true),
       );
+      if ((e.quantityMg ?? 1) <= 0) throw _bad(t, 'a weight is not above zero');
       if (e.amountPaise <= 0) throw _bad(t, 'an amount is not above zero');
       if (e.personId != null && !personIds.contains(e.personId)) throw _bad(t, 'an entry points to a missing person');
       return e;
@@ -208,8 +220,33 @@ class BackupCodec {
       settings[s.key as String] = s.value as int;
     }
 
+    final goalRows = data['goals'] ?? const [];
+    if (goalRows is! List) throw _bad('goals', 'not a list');
+    final goals = _rows({'goals': goalRows}, 'goals', (r) {
+      const t = 'goals';
+      final targets = r['targets'];
+      if (targets is! List) throw _bad(t, '"targets" must be a list');
+      final g = Goal(
+        id: _int(r, 'id', t),
+        name: _str(r, 'name', t)!,
+        startDay: _int(r, 'start_day', t)!,
+        targetDay: _int(r, 'target_day', t)!,
+        onHome: _flag(r, 'on_home', t),
+        targets: _rows({t: targets}, t, (x) => GoalTarget(category: _str(x, 'category', t)!, amount: _int(x, 'amount', t)!)),
+      );
+      final why = Goals.check(g);
+      if (why != null) throw _bad(t, why.toLowerCase());
+      return g;
+    });
+    _unique(goals.map((g) => g.id!), 'goals');
+    final goalIds = {for (final g in goals) g.id};
+    if (entries.any((e) => e.goalId != null && !goalIds.contains(e.goalId))) {
+      throw _bad('entries', 'an entry points to a missing goal');
+    }
+
     return BackupSnapshot(
       schema: schema,
+      goals: goals,
       exportedAt: exportedAt,
       people: people,
       categories: categories,
