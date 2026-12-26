@@ -57,7 +57,7 @@ class InvestView extends StatelessWidget {
               Icon(Icons.chevron_right, color: AppColors.muted),
             ]),
           ),
-          _EmergencyCard(inv: inv),
+          _EmergencyCard(cover: app.emergency),
           AppCard(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               const CardTitle('Where it sits'),
@@ -163,26 +163,27 @@ class _HeroCard extends StatelessWidget {
 }
 
 class _EmergencyCard extends StatelessWidget {
-  final InvestmentSummary inv;
-  const _EmergencyCard({required this.inv});
+  final EmergencyCover cover;
+  const _EmergencyCard({required this.cover});
 
   @override
   Widget build(BuildContext context) {
-    final hasTarget = inv.emergencyTarget > 0;
+    final c = cover;
+    final months = c.months.toStringAsFixed(1);
     return AppCard(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         CardTitle(
-          'Emergency fund first',
-          trailing: hasTarget ? Text(pct(inv.emergencyRatio), style: AppText.num.copyWith(fontWeight: FontWeight.w600)) : null,
+          c.ready ? 'Liquid savings cover $months months' : 'Emergency fund first',
+          trailing: c.ready ? Text(pct(c.ratio), style: AppText.num.copyWith(fontWeight: FontWeight.w600)) : null,
         ),
         const SizedBox(height: AppSpace.md),
-        ThinBar(ratio: inv.emergencyRatio, color: AppColors.income, height: 8),
+        ThinBar(ratio: c.ratio, color: AppColors.income, height: 8),
         const SizedBox(height: AppSpace.sm),
         Text(
-          hasTarget
-              ? '${inr(inv.emergencyFund)} of ${inr(inv.emergencyTarget)}: six months of your '
-                  '${inr(inv.averageMonthlySpend)} spending. Room for error before risk.'
-              : '${inr(inv.emergencyFund)} saved. Your target (six months of spending) appears after a month of entries.',
+          c.ready
+              ? '${inr(c.buffer)} of ${inr(c.target)}: six months of your usual needs (${inr(c.needMonthly)} a month). '
+                  'Counts every investment type marked Liquid, less what you owe.'
+              : 'Your cover appears after two complete months with income. It counts every investment type marked Liquid.',
           style: AppText.small,
         ),
       ]),

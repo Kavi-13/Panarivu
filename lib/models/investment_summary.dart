@@ -1,5 +1,4 @@
 import '../core/format.dart';
-import 'categories.dart';
 import 'entry.dart';
 import 'month_summary.dart';
 
@@ -8,13 +7,11 @@ class InvestmentSummary {
   final List<Entry> investments; // all time
   final DateTime currentMonth;
   final int monthlyGoal;
-  final int averageMonthlySpend; // for the emergency-fund target
 
   InvestmentSummary({
     required this.investments,
     required DateTime currentMonth,
     required this.monthlyGoal,
-    required this.averageMonthlySpend,
   }) : currentMonth = monthStart(currentMonth);
 
   late final int total = investments.fold(0, (a, e) => a + e.amountPaise);
@@ -52,7 +49,4 @@ class InvestmentSummary {
     return n;
   }
 
-  int get emergencyFund => byCategory[Categories.emergencyFund] ?? 0;
-  int get emergencyTarget => averageMonthlySpend * 6;
-  double get emergencyRatio => emergencyTarget == 0 ? 0 : (emergencyFund / emergencyTarget).clamp(0, 1).toDouble();
 }

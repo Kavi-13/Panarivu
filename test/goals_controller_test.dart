@@ -1,6 +1,7 @@
 import 'package:budget_tracker/controllers/app_controller.dart';
 import 'package:budget_tracker/controllers/goal_edit_controller.dart';
 import 'package:budget_tracker/controllers/quick_entry_controller.dart';
+import 'package:budget_tracker/controllers/view_models.dart';
 import 'package:budget_tracker/core/format.dart';
 import 'package:budget_tracker/data/memory_repository.dart';
 import 'package:budget_tracker/models/categories.dart';
@@ -237,5 +238,31 @@ void main() {
       q.setAmount(EntrySection.investment, 0, '100');
       expect(row.error, 'Enter the grams bought');
     });
+  });
+
+  group('goal pace lines (spec Part 4c G1)', () {
+    test('no goals: no headline', () {
+      expect(app.goalsHeadline, isNull);
+    });
+
+    test('a goal with nothing put in after a year is behind; the need line adds rupees, grams apart', () async {
+      await app.saveGoal(wedding());
+      expect(app.goalsHeadline, startsWith('Behind: '));
+      expect(app.goalsHeadline, endsWith("behind on Amma & Appa's 60th wedding"));
+      final cash = app.goalProgress.single.targets.last.perMonth!;
+      expect(app.goalsNeedLine, 'Goals need ${inr(cash)} a month + 1.15 g. You linked ₹0 a month lately.');
+    });
+  });
+
+  test('the headline names the goal furthest behind, not the nearest', () async {
+    await app.saveGoal(wedding());
+    await app.saveGoal(Goal(
+      name: 'Near and nearly done', // nearest date, but only ~41% of the way behind vs ~61%
+      startDay: dayKey(DateTime(2026, 12, 1)),
+      targetDay: dayKey(DateTime(2027, 1, 31)),
+      onHome: false,
+      targets: [GoalTarget(category: 'Cash', amount: rs(100))],
+    ));
+    expect(app.goalsHeadline, contains("Amma & Appa's 60th wedding"));
   });
 }

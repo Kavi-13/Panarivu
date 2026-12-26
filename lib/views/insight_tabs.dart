@@ -6,8 +6,10 @@ import '../controllers/view_models.dart';
 import '../core/format.dart';
 import '../core/theme.dart';
 import '../models/month_summary.dart';
+import '../models/usual.dart';
 import 'widgets/bar_chart.dart';
 import 'widgets/common.dart';
+import 'widgets/compare_chip.dart';
 import 'widgets/data_table_sheet.dart';
 import 'widgets/mindset_metric_card.dart';
 import 'widgets/mindset_score_card.dart';
@@ -32,8 +34,8 @@ class _OverviewTabState extends State<OverviewTab> with AutomaticKeepAliveClient
     super.build(context);
     final app = context.watch<AppController>();
     final s = app.summary;
-    final p = app.periodTotals(_months);
-    final kept = p.keptRatio;
+    final t = app.trendTiles(_months);
+    final invested = t.investedRatio, cash = t.cashLeftRatio;
     return ScreenList(
       onRefresh: app.load,
       children: [
@@ -47,29 +49,40 @@ class _OverviewTabState extends State<OverviewTab> with AutomaticKeepAliveClient
             ),
         ]),
         PairRow(
-          StatTile(label: 'Real income', value: inr(p.income), caption: _months == 1 ? null : 'Last $_months months'),
-          StatTile(
-            label: 'Real expenses',
-            value: inr(p.spent),
-            caption: _months == 1 ? '${inr(s.averagePerLoggedDay)}/day average' : '${inr(p.spentPerMonth)}/month average',
-          ),
+          StatTile(label: 'Income', value: inr(t.income.value), badge: VersusChip(t.income, upIsGood: true), caption: t.incomeCaption),
+          StatTile(label: 'Spent', value: inr(t.spent.value), badge: VersusChip(t.spent), caption: t.spentCaption),
         ),
         PairRow(
           StatTile(
-            label: 'Net cash flow',
-            value: inr(p.net, signed: true),
-            valueColor: p.net < 0 ? AppColors.expense : null,
-            caption: 'Before investing',
+            label: 'Invested',
+            value: invested == null ? '—' : pct(invested),
+            badge: VersusChip(t.invested, upIsGood: true),
+            caption: t.investedCaption,
           ),
           StatTile(
-            label: 'Savings rate',
-            value: kept == null ? '—' : pct(kept),
-            valueColor: kept != null && kept < 0 ? AppColors.expense : null,
-            caption: 'Goal 20%+',
+            label: 'Cash left',
+            value: cash == null ? '—' : pctFine(cash),
+            valueColor: cash != null && cash < 0.05 ? AppColors.expense : null,
+            badge: VersusChip(t.cashLeft, upIsGood: true),
+            caption: t.cashLeftCaption,
           ),
         ),
+        if (t.note != null) Text(t.note!, style: AppText.label),
+        if (t.spent.versus == Versus.notEnough)
+          Text(_months == 1 ? 'Chips appear once you have 3 months with entries.' : 'Chips appear once the $_months months before all have entries.',
+              style: AppText.label),
+        Text('Invested and cash left are shown apart: investing is kept for later, cash is what you can use now.',
+            style: AppText.label),
         _TrendCard(trend: app.trend, summary: s),
-        CategoryCard(total: s.spent, shares: app.spendShares),
+        Builder(builder: (_) {
+          final rows = app.periodCategories(_months);
+          return CategoryCard(
+            title: app.categoryTitle(rows, months: _months),
+            subtitle: 'Mini bars: last 6 months, this month last',
+            total: rows.fold(0, (a, r) => a + r.amount),
+            rows: rows,
+          );
+        }),
         _DailyCard(summary: s),
       ],
     );
@@ -165,14 +178,17 @@ class _TrendCard extends StatelessWidget {
   }
 }
 
-/// "Where the money went": spend by category with bars. Insights → This month and Trends.
+/// Spend by category with bars, titled with its finding (spec Part 4c C4). On This month each
+/// row has its vs-usual chip; on Trends also a trend line and last-6-months mini bars.
 class CategoryCard extends StatefulWidget {
+  final String title;
+  final String? subtitle;
   final int total;
-  final List<SpendShare> shares;
+  final List<CategoryRow> rows;
 
   /// Show only this many rows, with "Show all N" (This month); null shows all (Trends).
   final int? maxRows;
-  const CategoryCard({super.key, required this.total, required this.shares, this.maxRows});
+  const CategoryCard({super.key, required this.title, this.subtitle, required this.total, required this.rows, this.maxRows});
 
   @override
   State<CategoryCard> createState() => _CategoryCardState();
@@ -183,59 +199,104 @@ class _CategoryCardState extends State<CategoryCard> {
 
   @override
   Widget build(BuildContext context) {
-    final total = widget.total;
     final max = widget.maxRows;
-    final cut = !_all && max != null && widget.shares.length > max;
-    final cats = cut ? widget.shares.take(max).toList() : widget.shares;
+    final cut = !_all && max != null && widget.rows.length > max;
+    final rows = cut ? widget.rows.take(max).toList() : widget.rows;
     return AppCard(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        CardTitle('Where the money went', trailing: Text(inr(total), style: AppText.small)),
+        CardTitle(widget.title, trailing: Text(inr(widget.total), style: AppText.small)),
+        if (widget.subtitle != null) ...[
+          const SizedBox(height: 2),
+          Text(widget.subtitle!, style: AppText.label),
+        ],
         const SizedBox(height: AppSpace.md),
-        if (cats.isEmpty)
-          const EmptyNote('No spending logged this month.')
+        if (rows.isEmpty)
+          const EmptyNote('No spending logged for this period.')
         else
-          Gap(gap: AppSpace.sm, [
-            for (final e in cats)
-              Semantics(
-                label: '${e.name}: ${inr(e.amount)}, ${pct(e.share)}',
-                excludeSemantics: true,
-                child: Row(children: [
-                  SizedBox(width: 112, child: Text(e.name, style: AppText.num, overflow: TextOverflow.ellipsis)),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: FractionallySizedBox(
-                        widthFactor: e.ofTop.clamp(0.02, 1).toDouble(),
-                        child: Container(
-                          height: 10,
-                          decoration: BoxDecoration(
-                            color: AppColors.chartExpense,
-                            borderRadius: BorderRadius.horizontal(right: Radius.circular(4)),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Text.rich(
-                    TextSpan(children: [
-                      TextSpan(text: inr(e.amount)),
-                      TextSpan(text: ' ${pct(e.share)}', style: AppText.num.copyWith(color: AppColors.muted)),
-                    ]),
-                    style: AppText.num,
-                  ),
-                ]),
-              ),
+          Gap(gap: AppSpace.md, [
+            for (final e in rows) _CategoryRowView(e),
             if (cut)
               Align(
                 alignment: Alignment.centerLeft,
                 child: TextButton(
                   onPressed: () => setState(() => _all = true),
-                  child: Text('Show all ${widget.shares.length}'),
+                  child: Text('Show all ${widget.rows.length}'),
                 ),
               ),
           ]),
+      ]),
+    );
+  }
+}
+
+class _CategoryRowView extends StatelessWidget {
+  final CategoryRow e;
+  const _CategoryRowView(this.e);
+
+  @override
+  Widget build(BuildContext context) {
+    final vs = e.vs;
+    final bars = e.bars;
+    final label = '${e.name}: ${inr(e.amount)}, ${pct(e.share)} of spending'
+        '${vs != null && vs.label.isNotEmpty ? ', ${vs.label}' : ''}${e.trend != null ? ', ${e.trend}' : ''}';
+    return Semantics(
+      label: label,
+      excludeSemantics: true,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Expanded(child: Text(e.name, style: AppText.num, overflow: TextOverflow.ellipsis)),
+          if (vs != null) ...[VersusChip(vs), const SizedBox(width: AppSpace.sm)],
+          if (bars != null) ...[_MiniBars(bars), const SizedBox(width: AppSpace.sm)],
+          Text.rich(
+            TextSpan(children: [
+              TextSpan(text: inr(e.amount)),
+              TextSpan(text: ' ${pct(e.share)}', style: AppText.num.copyWith(color: AppColors.muted)),
+            ]),
+            style: AppText.num,
+          ),
+        ]),
+        if (e.trend != null) ...[
+          const SizedBox(height: 2),
+          Text(e.trend!, style: AppText.label.copyWith(color: e.trend!.startsWith('Rising') || e.trend!.startsWith('Up') ? AppColors.warn : null)),
+        ],
+        const SizedBox(height: 5),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: FractionallySizedBox(
+            widthFactor: e.ofTop.clamp(0.02, 1).toDouble(),
+            child: Container(
+              height: 6,
+              decoration: BoxDecoration(color: AppColors.chartExpense, borderRadius: BorderRadius.circular(3)),
+            ),
+          ),
+        ),
+      ]),
+    );
+  }
+}
+
+/// Six tiny bars, the last (this month) in the chart colour.
+class _MiniBars extends StatelessWidget {
+  final List<int> values;
+  const _MiniBars(this.values);
+
+  @override
+  Widget build(BuildContext context) {
+    final top = values.fold(0, (a, v) => v > a ? v : a);
+    return SizedBox(
+      height: 24,
+      child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+        for (var i = 0; i < values.length; i++) ...[
+          if (i > 0) const SizedBox(width: 2),
+          Container(
+            width: 5,
+            height: top == 0 ? 2 : (22 * values[i] / top).clamp(2, 22).toDouble(),
+            decoration: BoxDecoration(
+              color: i == values.length - 1 ? AppColors.chartExpense : AppColors.surfaceHigh,
+              borderRadius: BorderRadius.circular(1.5),
+            ),
+          ),
+        ],
       ]),
     );
   }

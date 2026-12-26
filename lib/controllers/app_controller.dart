@@ -8,6 +8,7 @@ import '../models/bulk_split.dart';
 import '../models/categories.dart';
 import '../models/entry.dart';
 import '../models/goals.dart';
+import '../models/usual.dart';
 import '../models/insights.dart';
 import '../models/investment_summary.dart';
 import '../models/dues.dart';
@@ -87,6 +88,10 @@ class AppController extends ChangeNotifier {
 
   /// Savings goals (nearest target date first) and their progress, same order.
   List<Goal> goals = [];
+
+  /// Spec Part 4c C1/C2: the viewed month against your usual (like for like).
+  MonthCompare? compare;
+  final Map<int, PeriodCompare> _periods = {};
   List<GoalProgress> goalProgress = [];
 
   /// The Insights feed: mindset metrics merged with the plain rules, risks first, at most 5.
@@ -192,17 +197,10 @@ class AppController extends ChangeNotifier {
       expectedIncome: expected,
     );
     ledger = Ledger.from(people, _ledgerEntries);
-    final spentMonths = trend.reversed.skip(summary.isCurrentMonth ? 1 : 0).where((t) => t.spent > 0).take(3).toList();
-    final avgSpend = spentMonths.isEmpty
-        ? (summary.isCurrentMonth && summary.lastLoggableDay > 0
-            ? summary.spent * summary.daysInThisMonth ~/ summary.lastLoggableDay
-            : summary.spent)
-        : spentMonths.fold(0, (a, t) => a + t.spent) ~/ spentMonths.length;
     investment = InvestmentSummary(
       investments: _investments,
       currentMonth: month,
       monthlyGoal: investGoal,
-      averageMonthlySpend: avgSpend,
     );
     final legacy = InsightEngine.build(
       month: summary,
@@ -220,6 +218,8 @@ class AppController extends ChangeNotifier {
       previousScore: previous.score.score,
     );
     insights = MindsetInsights.feed(report: mindset, legacy: legacy);
+    compare = MonthCompare.of(_trendEntries, month, cutDay: _cutDay);
+    _periods.clear();
     // Goals are measured against today, whichever month is being viewed.
     goalProgress = [for (final g in goals) GoalProgress.of(g, _investments, unitOf, today)];
   }
@@ -723,4 +723,16 @@ class AppController extends ChangeNotifier {
     await repo.deleteGoal(id);
     await load();
   }
+
+  // ---- comparisons (spec Part 4c C1–C3) ----
+
+  /// The current month is compared on its first days only; a past month whole.
+  int? get _cutDay => summary.isCurrentMonth ? today.day : null;
+
+  /// All investments (goal plan input).
+  List<Entry> get investmentsForPlan => _investments;
+
+  /// C3: the n months ending at the viewed month against the n months before.
+  PeriodCompare comparePeriod(int months) =>
+      _periods[months] ??= PeriodCompare.of(_trendEntries, month, months, cutDay: _cutDay);
 }

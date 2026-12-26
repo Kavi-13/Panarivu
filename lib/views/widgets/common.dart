@@ -58,8 +58,11 @@ class StatTile extends StatelessWidget {
   final String value;
   final Color? valueColor;
   final String? caption;
+
+  /// Small widget under the value (e.g. a vs-usual chip).
+  final Widget? badge;
   final VoidCallback? onTap;
-  const StatTile({super.key, required this.label, required this.value, this.valueColor, this.caption, this.onTap});
+  const StatTile({super.key, required this.label, required this.value, this.valueColor, this.caption, this.badge, this.onTap});
 
   @override
   Widget build(BuildContext context) => AppCard(
@@ -71,6 +74,7 @@ class StatTile extends StatelessWidget {
             Text(label, style: AppText.label),
             SizedBox(height: AppSpace.xs),
             Text(value, style: AppText.value.copyWith(color: valueColor ?? AppColors.text)),
+            if (badge != null) ...[SizedBox(height: AppSpace.xs), badge!],
             if (caption != null) ...[
               SizedBox(height: 2),
               Text(caption!, style: AppText.label),

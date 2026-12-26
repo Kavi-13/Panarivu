@@ -99,7 +99,8 @@ void main() {
       expect(s.missedDays, [for (var d = 1; d <= 24; d++) d]);
       expect(s.loggedDayCount, 0);
       expect(s.dayState(25), DayState.future);
-      expect(s.keptRatio, 1.0);
+      expect(s.cashLeftRatio, 1.0);
+      expect(s.investedRatio, 0.0);
     });
 
     test('past month with only a split: all days missed', () {
@@ -174,12 +175,13 @@ void main() {
   });
 
   group('ratios', () {
-    test('keptRatio null without income', () {
-      expect(summary([exp(10, n(1))]).keptRatio, isNull);
+    test('invested and cash-left ratios are null without income', () {
+      expect(summary([exp(10, n(1))]).cashLeftRatio, isNull);
+      expect(summary([exp(10, n(1))]).investedRatio, isNull);
       expect(summary([exp(10, n(1))]).needsRatio, 0);
     });
 
-    test('kept / needs / wants', () {
+    test('invested / cash left / needs / wants', () {
       final s = summary([
         inc(10000, n(1)),
         exp(3000, n(2), 'Food & groceries'), // need
@@ -188,7 +190,8 @@ void main() {
         exp(500, n(3), 'Shopping'), // want
         inv(2000, n(4)), // not spent
       ]);
-      expect(s.keptRatio, closeTo(0.4, 1e-9));
+      expect(s.investedRatio, closeTo(0.2, 1e-9));
+      expect(s.cashLeftRatio, closeTo(0.2, 1e-9), reason: 'investing is not cash');
       expect(s.needsRatio, closeTo(0.4, 1e-9));
       expect(s.wantsRatio, closeTo(0.2, 1e-9));
     });

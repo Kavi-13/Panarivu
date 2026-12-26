@@ -5,7 +5,10 @@ import '../controllers/app_controller.dart';
 import '../controllers/view_models.dart';
 import '../core/format.dart';
 import '../core/theme.dart';
+import '../controllers/nav_controller.dart';
+import 'goal_pace_view.dart';
 import 'insight_detail_view.dart';
+import 'reconcile_view.dart';
 import 'insight_tabs.dart';
 import 'widgets/common.dart';
 import 'widgets/month_bar.dart';
@@ -76,7 +79,15 @@ class _ThisMonthTab extends StatelessWidget {
       children: [
         const _Headline(),
         const _IncomeSplitCard(),
-        CategoryCard(total: s.spent, shares: app.spendShares, maxRows: 5),
+        if (s.untaggedSpent > 0) const _UntaggedStrip(),
+        if (app.whatMovedTitle != null) const _WhatMovedCard(),
+        CategoryCard(
+          title: app.categoryTitle(app.monthCategories, months: 1),
+          total: s.spent,
+          rows: app.monthCategories,
+          maxRows: 5,
+        ),
+        if (app.goalsHeadline != null) const _GoalsPaceCard(),
         AppCard(
           padding: EdgeInsets.zero,
           child: ListTile(
@@ -141,8 +152,7 @@ class _IncomeSplitCard extends StatelessWidget {
     final parts = [for (final p in split.parts) if (p.amount > 0) p];
     return AppCard(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        CardTitle(s.income > 0 ? 'Where your ${inr(s.income)} went' : 'Income vs expense',
-            trailing: Text(app.monthName, style: AppText.small)),
+        CardTitle(app.incomeSplitTitle, trailing: Text(app.monthName, style: AppText.small)),
         const SizedBox(height: AppSpace.md),
         ClipRRect(
           borderRadius: BorderRadius.circular(6),
@@ -174,6 +184,98 @@ class _IncomeSplitCard extends StatelessWidget {
             Text('Spending and investing are ${inr(split.overBy)} more than income this month.',
                 style: AppText.body.copyWith(color: AppColors.expense)),
         ]),
+      ]),
+    );
+  }
+}
+
+/// Spec Part 4c P0: spend that is counted but not tagged yet (bank-mail Unknown, pending UPI).
+class _UntaggedStrip extends StatelessWidget {
+  const _UntaggedStrip();
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.watch<AppController>();
+    final s = app.summary;
+    final parts = [
+      if (s.unknownSpent > 0) '${inr(s.unknownSpent)} from bank mails (Unknown)',
+      if (s.pendingSpent > 0) '${inr(s.pendingSpent)} UPI not confirmed',
+    ];
+    return AppCard(
+      highlight: true,
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Icon(Icons.error_outline, color: AppColors.warn, size: 20),
+        const SizedBox(width: AppSpace.md),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('${inr(s.untaggedSpent)} of spend is not tagged yet', style: AppText.rowLabel),
+            const SizedBox(height: 2),
+            Text('${parts.join(' and ')}. Counted as spent until you tag them.', style: AppText.small),
+          ]),
+        ),
+        TextButton(
+          onPressed: () => s.unknownSpent > 0 ? openReconcile(context) : context.read<NavController>().go(AppTab.home),
+          child: const Text('Tag now'),
+        ),
+      ]),
+    );
+  }
+}
+
+/// Spec Part 4c C2: spending above usual and the categories behind it.
+class _WhatMovedCard extends StatelessWidget {
+  const _WhatMovedCard();
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.watch<AppController>();
+    final moved = app.compare!.moved;
+    return AppCard(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('WHAT MOVED', style: AppText.tag.copyWith(color: AppColors.warn, fontSize: 11, letterSpacing: 0.6)),
+        const SizedBox(height: AppSpace.xs),
+        Text(app.whatMovedTitle!, style: AppText.cardTitle.copyWith(height: 1.35)),
+        const SizedBox(height: AppSpace.xs),
+        Text(app.whatMovedBody, style: AppText.small),
+        if (moved.isNotEmpty) ...[
+          const SizedBox(height: AppSpace.sm),
+          for (final m in moved)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 3),
+              child: Row(children: [
+                Expanded(child: Text(m.name, style: AppText.num, overflow: TextOverflow.ellipsis)),
+                Text('+${inr(m.increase)}', style: AppText.num),
+                SizedBox(
+                  width: 96,
+                  child: Text('${pct(m.share)} of rise', textAlign: TextAlign.right, style: AppText.num.copyWith(color: AppColors.muted)),
+                ),
+              ]),
+            ),
+        ],
+      ]),
+    );
+  }
+}
+
+/// Spec Part 4c G1: one line on goal pace, opening the Goal pace page.
+class _GoalsPaceCard extends StatelessWidget {
+  const _GoalsPaceCard();
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.watch<AppController>();
+    return AppCard(
+      highlight: true,
+      onTap: () => openGoalPace(context),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Expanded(child: Text('GOALS', style: AppText.tag.copyWith(color: AppColors.invest, fontSize: 11, letterSpacing: 0.6))),
+          Icon(Icons.chevron_right, color: AppColors.muted, size: 20),
+        ]),
+        const SizedBox(height: AppSpace.xs),
+        Text(app.goalsHeadline!, style: AppText.cardTitle.copyWith(height: 1.35)),
+        const SizedBox(height: AppSpace.xs),
+        Text(app.goalsNeedLine, style: AppText.small),
       ]),
     );
   }

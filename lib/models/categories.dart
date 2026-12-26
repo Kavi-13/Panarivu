@@ -134,8 +134,6 @@ class Categories {
     'Other',
   ];
 
-  static const emergencyFund = 'Emergency fund';
-
   /// Liquidity class of each investment category (spec §2.3). The single source
   /// for the runway (A2) and barbell (A13) maths.
   static const investmentLiquidity = <String, Liquidity>{

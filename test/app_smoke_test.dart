@@ -5,6 +5,7 @@ import 'package:budget_tracker/data/memory_repository.dart';
 import 'package:budget_tracker/core/format.dart';
 import 'package:budget_tracker/data/repository.dart';
 import 'package:budget_tracker/models/entry.dart';
+import 'package:budget_tracker/models/goals.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -96,9 +97,13 @@ void main() {
     await tester.pumpAndSettle();
     // This month (spec M7): headline, money row, categories, More; no payday chip.
     expect(find.text('Today'), findsOneWidget);
-    expect(find.text('Where the money went'), findsOneWidget);
+    // Spec Part 4c C4: card titles state the finding.
+    expect(find.textContaining(' of spending'), findsOneWidget);
+    expect(find.textContaining('is still cash'), findsOneWidget);
     expect(find.textContaining('Payday'), findsNothing);
-    await tester.tap(find.text('Show all 6'));
+    final showAll = find.text('Show all 6');
+    await tester.dragUntilVisible(showAll, find.byType(Scrollable).hitTestable().first, const Offset(0, -300));
+    await tester.tap(showAll);
     await tester.pumpAndSettle();
     expect(find.text('Show all 6'), findsNothing);
     final more = find.textContaining('More');
@@ -110,9 +115,42 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Trends'));
     await tester.pumpAndSettle();
-    expect(find.text('Real income'), findsOneWidget);
+    expect(find.text('Cash left'), findsWidgets);
+    expect(find.textContaining('Mini bars'), findsOneWidget);
+    await tester.tap(find.text('3 months'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('of spending over 3 months'), findsOneWidget);
     await tester.tap(find.text('Mindset'));
     await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Insights: goal card opens Goal pace with the plan and a pace line per target', (tester) async {
+    final app = await _seededApp();
+    await app.saveGoal(Goal(
+      name: 'New bike',
+      startDay: dayKey(DateTime(2026, 5, 1)),
+      targetDay: dayKey(DateTime(2027, 5, 1)),
+      onHome: false,
+      targets: [GoalTarget(category: 'Mutual fund SIP', amount: rs(60000))],
+    ));
+    await tester.pumpWidget(_shell(app));
+    await tester.pumpAndSettle();
+    await tester.tap(tab('Insights'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('This month'));
+    await tester.pumpAndSettle();
+    final card = find.text('GOALS');
+    await tester.dragUntilVisible(card, find.byType(Scrollable).hitTestable().first, const Offset(0, -300));
+    expect(find.textContaining('Goals need '), findsOneWidget);
+    await tester.drag(find.byType(Scrollable).hitTestable().first, const Offset(0, -300));
+    await tester.pumpAndSettle();
+    await tester.tap(card);
+    await tester.pumpAndSettle();
+    expect(find.text('Goal pace'), findsOneWidget);
+    expect(find.text('Goals need each month'), findsOneWidget);
+    expect(find.text('New bike'), findsOneWidget);
+    expect(find.textContaining(RegExp(r'(ahead of|behind) pace')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

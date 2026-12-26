@@ -78,7 +78,7 @@ class InsightEngine {
       if (share >= 0.3) {
         out.add(Insight(
           withoutIt < need ? InsightLevel.risk : InsightLevel.watch,
-          'One income carries ${pct(share)}',
+          '${second.key} brings ${pct(share)} of your income',
           '${second.key} is ${pct(share)} of your income. ${top.key} alone (${inr(withoutIt)}) '
               '${withoutIt < need ? 'does not cover' : 'covers'} spending plus investing (${inr(need)}).',
           id: InsightIds.incomeConcentration,
@@ -87,8 +87,7 @@ class InsightEngine {
     }
 
     // 2. Savings rate.
-    final kept = month.keptRatio;
-    if (kept != null && kept < 0) {
+    if (month.income > 0 && month.spent > month.income) {
       out.add(Insight(InsightLevel.risk, 'Spending is above income',
           'You spent ${inr(month.spent)} against ${inr(month.income)} of income this month.',
           id: InsightIds.overspent));
@@ -263,8 +262,11 @@ class InsightEngine {
         id: InsightIds.investGoalPending,
       ));
     }
-    if (kept != null && kept >= 0.2) {
-      out.add(Insight(InsightLevel.win, 'You saved or invested ${pct(kept)}', 'Above the 20% savings target.',
+    // Spec Part 4c P0: investing 20%+ is a win only with real cash left (10%+, M3 watch line).
+    final investedR = month.investedRatio, cashR = month.cashLeftRatio;
+    if (investedR != null && cashR != null && investedR >= 0.2 && cashR >= 0.1) {
+      out.add(Insight(InsightLevel.win, 'You invested ${pct(investedR)} and kept ${pct(cashR)} as cash',
+          'Investing 20%+ while keeping cash for the month is the balance to aim for.',
           id: InsightIds.keptTarget));
     }
     final noSpend = month.noSpendDayList;

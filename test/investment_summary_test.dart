@@ -4,11 +4,10 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'support/fixtures.dart';
 
-InvestmentSummary make(List<Entry> inv, {int avgSpend = 0, DateTime? month}) => InvestmentSummary(
+InvestmentSummary make(List<Entry> inv, {DateTime? month}) => InvestmentSummary(
       investments: inv,
       currentMonth: month ?? DateTime(2026, 11, 24),
       monthlyGoal: rs(7500),
-      averageMonthlySpend: avgSpend,
     );
 
 void main() {
@@ -52,14 +51,5 @@ void main() {
   test('streak: two empty months → 0; no investments → 0', () {
     expect(make(entries, month: DateTime(2027, 1, 3)).streak, 0);
     expect(make([]).streak, 0);
-  });
-
-  test('emergency fund target = 6 × average spend, ratio clamped', () {
-    final s = make(entries, avgSpend: rs(1000));
-    expect(s.emergencyFund, rs(3000));
-    expect(s.emergencyTarget, rs(6000));
-    expect(s.emergencyRatio, closeTo(0.5, 1e-9));
-    expect(make(entries, avgSpend: rs(100)).emergencyRatio, 1.0);
-    expect(make(entries).emergencyRatio, 0);
   });
 }

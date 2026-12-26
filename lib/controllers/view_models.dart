@@ -4,10 +4,12 @@ import '../models/categories.dart';
 import '../models/entry.dart';
 import '../models/insights.dart';
 import '../models/month_headline.dart';
+import '../models/goals.dart';
 import '../models/ledger.dart';
 import '../models/mindset/score.dart';
 import '../models/reconcile/payment_email.dart';
 import '../models/reconcile/reconciler.dart';
+import '../models/usual.dart';
 import 'app_controller.dart';
 import 'bulk_entry_controller.dart';
 import 'reconcile_controller.dart';
@@ -22,6 +24,36 @@ typedef PeriodTotals = ({int months, int income, int spent, int invested});
 /// One expense category's spend against its monthly limit (0 = no limit).
 typedef BudgetLine = ({BudgetCategory category, int spent, int limit});
 
+/// Emergency cover (spec Part 4c P0 = Mindset A2): safe money against six months of needs.
+typedef EmergencyCover = ({bool ready, int buffer, int target, int needMonthly, double months, double ratio});
+
+/// One category row (Insights): amount, share, bar length, and for spec Part 4c its
+/// comparison chip, trend line and last-6-months mini bars.
+typedef CategoryRow = ({
+  String name,
+  int amount,
+  double share,
+  double ofTop,
+  Comparison? vs,
+  String? trend,
+  List<int>? bars,
+});
+
+/// The four Trends tiles with their chips and captions (spec Part 4c).
+typedef TrendTiles = ({
+  Comparison income,
+  Comparison spent,
+  Comparison invested,
+  Comparison cashLeft,
+  double? investedRatio,
+  double? cashLeftRatio,
+  String? incomeCaption,
+  String spentCaption,
+  String investedCaption,
+  String cashLeftCaption,
+  String? note,
+});
+
 /// One slice of "where the investments sit".
 typedef Holding = ({String name, int amount, double share});
 
@@ -35,10 +67,11 @@ enum BudgetStatus { noLimit, ok, nearLimit, over }
 /// Share of a limit at which a budget counts as "limit reached".
 const budgetWarnRatio = 0.95;
 
-/// 50/30/20 rule: needs at most 50% of income, wants at most 30%, keep at least 20%.
+/// 50/30/20 rule: needs at most 50% of income, wants at most 30%, invest at least 20%.
+/// Cash left is shown as a fourth part with the M3 tone (spec Part 4c P0).
 const splitNeedsLimit = 0.5;
 const splitWantsLimit = 0.3;
-const splitKeptGoal = 0.2;
+const splitInvestGoal = 0.2;
 
 /// The single rule: over when spent > limit, near at ≥95%, else ok.
 BudgetStatus budgetStatusOf(int spent, int limit) {
@@ -51,7 +84,8 @@ BudgetStatus budgetStatusOf(int spent, int limit) {
 extension PeriodTotalsX on PeriodTotals {
   /// Net cash flow before investing.
   int get net => income - spent;
-  double? get keptRatio => income == 0 ? null : (income - spent) / income;
+  double? get investedRatio => income == 0 ? null : invested / income;
+  double? get cashLeftRatio => income == 0 ? null : (income - spent - invested) / income;
   int get spentPerMonth => months == 0 ? 0 : spent ~/ months;
 }
 
@@ -216,7 +250,15 @@ extension ViewModels on AppController {
 
   bool get needsOverLimit => summary.needsRatio > splitNeedsLimit;
   bool get wantsOverLimit => summary.wantsRatio > splitWantsLimit;
-  bool get keptBelowGoal => (summary.keptRatio ?? 0) < splitKeptGoal;
+  bool get investedBelowGoal => (summary.investedRatio ?? 0) < splitInvestGoal;
+
+  /// Cash-left tone on the 50/30/20 card: the same M3 rule as Home's Left tile.
+  /// Tone of the cash % on the split card, from the same ratio it shows (cash left ÷ income).
+  InsightLevel? get cashLeftTone {
+    final r = summary.cashLeftRatio;
+    if (r == null) return null;
+    return r < 0.05 ? InsightLevel.risk : (r < 0.10 ? InsightLevel.watch : null);
+  }
 
   /// Only categories with a limit, most spent first (Home).
   List<BudgetLine> get budgetedLines => budgetLines.where((l) => l.hasLimit).toList()
@@ -234,11 +276,130 @@ extension ViewModels on AppController {
       parts: [
         (label: 'Spent', amount: s.spent, share: sh(s.spent)),
         (label: 'Invested', amount: s.invested, share: sh(s.invested)),
-        if (s.left > 0) (label: 'Left', amount: s.left, share: sh(s.left)),
+        if (s.left > 0) (label: 'Cash left', amount: s.left, share: sh(s.left)),
       ],
       base: base,
       overBy: out > s.income ? out - s.income : 0,
     );
+  }
+
+  /// Spec Part 4c C4: the split card's title states the finding.
+  String get incomeSplitTitle {
+    final s = summary;
+    if (s.income <= 0) return 'Income vs expense';
+    return s.left >= 0
+        ? 'Of ${inr(s.income)}, ${inr(s.left)} is still cash'
+        : 'Spending and investing passed ${inr(s.income)} by ${inr(-s.left)}';
+  }
+
+  /// Spec Part 4c C2 title, or null when spending is not above usual.
+  String? get whatMovedTitle {
+    final c = compare;
+    if (c == null || c.spent.versus != Versus.above) return null;
+    final when = c.cutDay == null ? 'for $monthName' : 'for ${c.cutDay} days';
+    return 'Spending is ${inr(c.spent.delta)} above your usual $when';
+  }
+
+  String get whatMovedBody {
+    final c = compare!;
+    final by = c.cutDay == null ? '' : ' by day ${c.cutDay}';
+    return '${inr(c.spent.value)} vs a usual ${inr(c.spent.usual)}$by.${c.moved.isEmpty ? '' : ' Most of it:'}';
+  }
+
+  /// This month's categories with their vs-usual chip (spec Part 4c C1).
+  List<CategoryRow> get monthCategories => [
+        for (final e in spendShares)
+          (name: e.name, amount: e.amount, share: e.share, ofTop: e.ofTop, vs: compare?.byCategory[e.name], trend: null, bars: null),
+      ];
+
+  /// Trends categories over [months] (spec Part 4c C3): totals, mini bars and a trend line.
+  List<CategoryRow> periodCategories(int months) {
+    final p = comparePeriod(months);
+    final total = p.categories.fold(0, (a, c) => a + c.amount);
+    if (total <= 0) return const [];
+    final top = p.categories.first.amount;
+    return [
+      for (final c in p.categories)
+        (
+          name: c.name,
+          amount: c.amount,
+          share: c.amount / total,
+          ofTop: c.amount / top,
+          vs: null, // Trends rows show the trend line instead of a chip (narrow rows)
+          trend: c.risingMonths > 0 ? 'Rising ${c.risingMonths} months in a row' : null,
+          bars: c.bars,
+        ),
+    ];
+  }
+
+  /// Spec Part 4c C4: "Food took 37% of spending" (or "… over 3 months").
+  String categoryTitle(List<CategoryRow> rows, {required int months}) {
+    if (rows.isEmpty) return 'Where the money went';
+    final top = rows.first;
+    return months == 1
+        ? '${top.name} took ${pct(top.share)} of spending'
+        : '${top.name} was ${pct(top.share)} of spending over $months months';
+  }
+
+  /// Spec Part 4c C1/C3: the Trends tiles. Values are the same cut numbers their chips
+  /// compare (the current month to today), so number and chip always agree.
+  TrendTiles trendTiles(int months) {
+    final ({Comparison income, Comparison spent, Comparison invested, Comparison cashLeft}) c;
+    if (months == 1) {
+      final m = compare!;
+      c = (income: m.income, spent: m.spent, invested: m.invested, cashLeft: m.cashLeft);
+    } else {
+      final p = comparePeriod(months);
+      c = (income: p.income, spent: p.spent, invested: p.invested, cashLeft: p.cashLeft);
+    }
+    final income = c.income.value;
+    double? of(int v) => income == 0 ? null : v / income;
+    final day = compare?.cutDay;
+    String perMonth(int v) => '${inr(_wholeRupees(v / months))}/month';
+    final soFar = day == null ? '' : (months == 1 ? 'First $day days' : 'To day $day of $monthName');
+    return (
+      income: c.income,
+      spent: c.spent,
+      invested: c.invested,
+      cashLeft: c.cashLeft,
+      investedRatio: of(c.invested.value),
+      cashLeftRatio: of(c.cashLeft.value),
+      incomeCaption: months == 1 ? (day == null ? null : soFar) : perMonth(income),
+      spentCaption: months == 1
+          ? (day == null ? '${inr(summary.averagePerLoggedDay)}/day average' : '$soFar, like for like')
+          : perMonth(c.spent.value),
+      investedCaption: months == 1 ? '${inr(c.invested.value)} of income' : perMonth(c.invested.value),
+      cashLeftCaption: '${inr(c.cashLeft.value, signed: true)} after spending and investing',
+      note: months == 1
+          ? (day == null ? null : 'Each month is compared on its first $day days: the usual is the middle of your last 6 months.')
+          : 'Compared with the $months months before${day == null ? '' : ', with $monthName and its match both cut to day $day'}.',
+    );
+  }
+
+  static int _wholeRupees(double paise) => (paise / 100).round() * 100;
+
+  // ---- goal pace (spec Part 4c G1) ----
+
+  GoalPlan get goalPlan => Goals.plan(goalProgress, investmentsForPlan, today);
+
+  /// "1 of 2 goals is behind: ₹12,440 behind on …", or that all are on track. Null without goals.
+  String? get goalsHeadline {
+    final active = [for (final p in goalProgress) if (p.status != GoalStatus.done) p];
+    if (goalProgress.isEmpty) return null;
+    if (active.isEmpty) return 'Every goal is done';
+    final behind = [for (final p in active) if (p.behind) p]..sort((a, b) => b.behindShare.compareTo(a.behindShare));
+    if (behind.isEmpty) return active.length == 1 ? 'Your goal is on track' : 'All ${active.length} goals are on track';
+    final worst = behind.first;
+    final t = worst.targets.firstWhere((x) => x.clearlyBehind);
+    final lead = active.length == 1 ? 'Behind' : '${behind.length} of ${active.length} goals ${behind.length == 1 ? 'is' : 'are'} behind';
+    return '$lead: ${t.unit.format(-t.pace)} behind on ${worst.goal.name}';
+  }
+
+  /// "Goals need ₹6,370 a month + 0.65 g. You linked ₹3,300 a month lately."
+  String get goalsNeedLine {
+    final p = goalPlan;
+    final grams = p.gramsPerMonth > 0 ? ' + ${MeasureUnit.grams.format(p.gramsPerMonth)}' : '';
+    return 'Goals need ${inr(p.rupeesPerMonth)} a month$grams. You linked ${inr(p.linkedPerMonth)} a month lately.';
   }
 
   List<SpendShare> get spendShares {
@@ -257,6 +418,21 @@ extension ViewModels on AppController {
   double get investGoalRatio => investGoal <= 0 ? 0 : investment.thisMonth / investGoal;
 
   bool get investGoalMet => investGoal > 0 && investGoalRatio >= 1;
+
+  /// The one emergency-fund number (Invest card and Mindset runway agree).
+  EmergencyCover get emergency {
+    final r = mindset.runway;
+    final ready = r.available && r.needMonthly > 0;
+    final target = r.needMonthly * 6;
+    return (
+      ready: ready,
+      buffer: r.coreBuffer,
+      target: target,
+      needMonthly: r.needMonthly,
+      months: r.coreRunway ?? 0,
+      ratio: !ready || target == 0 ? 0 : (r.coreBuffer / target).clamp(0, 1).toDouble(),
+    );
+  }
 
   /// Totals of the last [months] (1–6) months ending at the viewed month.
   PeriodTotals periodTotals(int months) {

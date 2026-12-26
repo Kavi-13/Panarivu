@@ -167,4 +167,94 @@ void main() {
       expect(MeasureUnit.rupees.parse('60000'), rs(60000));
     });
   });
+
+  group('goal pace (spec Part 4c G1)', () {
+    final entries = [
+      put('Gold', DateTime(2026, 2, 10), mg: 2000, goal: 1),
+      put('Gold', DateTime(2026, 6, 5), mg: 1500, goal: 1),
+      put('Cash', DateTime(2026, 4, 4), rupees: 24000, goal: 1),
+    ];
+    final p = GoalProgress.of(wedding, entries, unitOf, today);
+
+    test('on-track line is a straight line from start to target date', () {
+      final gold = p.targets.first;
+      expect(gold.expected, 4860); // 8 g × 359 / 591 days
+      expect(gold.pace, -1360);
+      expect(gold.behind, isTrue);
+      expect(p.targets.last.pace, rs(24000) - rs(36447), reason: 'expected rounded to ₹1');
+      expect(p.behind, isTrue);
+    });
+
+    test('a target ahead of the line is not behind; a goal is behind only past 2%', () {
+      final rich = GoalProgress.of(wedding, [...entries, put('Gold', DateTime(2026, 7, 1), mg: 1400, goal: 1)], unitOf, today);
+      expect(rich.targets.first.behind, isFalse); // 4.9 g ≥ 4.86 g
+      final close = GoalProgress.of(
+          wedding.copyWith(targets: [const GoalTarget(category: 'Gold', amount: 8000)]),
+          [put('Gold', DateTime(2026, 7, 1), mg: 4800, goal: 1)], unitOf, today);
+      expect(close.targets.first.behind, isTrue);
+      expect(close.behind, isFalse, reason: '60 mg behind is under 2% of 8 g');
+    });
+
+    test('likely finish at the pace since the start; range from the last 3 months', () {
+      final gold = p.targets.first;
+      expect((gold.likely!.year, gold.likely!.month), (2028, 4));
+      expect(gold.earliest, isNull, reason: 'nothing linked in Sep–Nov, so no fastest month');
+      expect(gold.latest, isNull);
+      final recent = GoalProgress.of(wedding, [
+        ...entries,
+        put('Gold', DateTime(2026, 9, 3), mg: 500, goal: 1),
+        put('Gold', DateTime(2026, 10, 3), mg: 1000, goal: 1),
+        put('Gold', DateTime(2026, 11, 3), mg: 250, goal: 1),
+      ], unitOf, today).targets.first;
+      // 2.75 g left: fastest 1 g/month → ~3 months; slowest 0.25 g/month → 11 months
+      expect((recent.earliest!.year, recent.earliest!.month), (2027, 3));
+      expect((recent.latest!.year, recent.latest!.month), (2027, 11));
+    });
+
+    test('range ignores months before the start and keeps earliest ≤ likely ≤ latest', () {
+      final oct = wedding.copyWith(startDay: dayKey(DateTime(2026, 9, 20)), targets: [GoalTarget(category: 'Cash', amount: rs(200000))]);
+      final t = GoalProgress.of(oct, [
+        for (final m in [10, 11, 12]) put('Cash', DateTime(2026, m, 1), rupees: 5000, goal: 1),
+      ], unitOf, today).targets.single;
+      expect(t.latest, isNotNull, reason: 'September is before the goal started; it is not a ₹0 month');
+      expect(t.earliest!.isAfter(t.likely!), isFalse);
+      expect(t.likely!.isAfter(t.latest!), isFalse);
+    });
+
+    test('no likely finish before 61 days or with nothing put in', () {
+      final fresh = GoalProgress.of(wedding.copyWith(startDay: dayKey(DateTime(2026, 12, 1))), entries, unitOf, today);
+      expect(fresh.targets.first.likely, isNull);
+      expect(GoalProgress.of(wedding, const [], unitOf, today).targets.first.likely, isNull);
+    });
+
+    test('plan: what goals need a month vs what was linked (last 3 complete months)', () {
+      final all = [
+        ...entries,
+        for (final m in [9, 10, 11]) ...[
+          put('Cash', DateTime(2026, m, 5), rupees: 2000, goal: 1),
+          put('Mutual fund SIP', DateTime(2026, m, 6), rupees: 5500),
+        ],
+      ];
+      final progress = GoalProgress.of(wedding, all, unitOf, today);
+      final plan = Goals.plan([progress], all, today);
+      expect(plan.rupeesPerMonth, progress.targets.last.perMonth);
+      expect(plan.gramsPerMonth, progress.targets[0].perMonth! + progress.targets[1].perMonth!);
+      expect(plan.linkedPerMonth, rs(2000));
+      expect(plan.unlinkedPerMonth, rs(5500));
+      expect(plan.shortBy, plan.rupeesPerMonth - rs(2000));
+      expect(plan.investsPerMonth, rs(7500));
+    });
+
+    test('plan counts as linked only rupee targets of active goals', () {
+      final all = [
+        for (final m in [9, 10, 11]) ...[
+          put('Gold', DateTime(2026, m, 5), rupees: 10000, mg: 1000, goal: 1), // a gram target
+          put('Cash', DateTime(2026, m, 6), rupees: 900, goal: 7), // a deleted goal
+        ],
+      ];
+      final plan = Goals.plan([GoalProgress.of(wedding, all, unitOf, today)], all, today);
+      expect(plan.linkedPerMonth, 0);
+      expect(plan.unlinkedPerMonth, rs(10900));
+    });
+  });
 }

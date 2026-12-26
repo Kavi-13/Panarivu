@@ -22,7 +22,6 @@ void main() {
     investments: entries.where((x) => x.kind == EntryKind.investment).toList(),
     currentMonth: today,
     monthlyGoal: rs(7500),
-    averageMonthlySpend: rs(20000),
   );
   final insights = InsightEngine.build(
     month: month,

@@ -848,6 +848,78 @@ detail" page behind one "More (N)" row.
 M3, M4, M5 rank before every other rule of the same level (liquidity first, then overspending),
 then Part 4 applies (risk first, at most 5).
 
+## Part 4c: Comparisons, base-number fixes and goal pace (v1.12)
+
+Approved design: claude.ai artifact "Insights P0 and P1" (2026-12-26). Review that led to it:
+`docs/research/insights_review_2026-12.md` (analytics skills: "no KPI without a comparison",
+"say within normal range unless a move is real", "titles state the finding").
+
+### P0. Base numbers
+- **Cash and investing apart.** Nowhere shows a single "kept" or "savings rate" that adds
+  investment to cash. Trends shows **Invested %** = invested ÷ income and **Cash left %** = (income −
+  spent − invested) ÷ income. Budgets 50/30/20 shows four parts: Needs (aim ≤ 50%), Wants (aim
+  ≤ 30%), Invested (aim ≥ 20%), Cash left (M3 tone: risk under 5%, watch under 10%). The old
+  "You saved or invested X%" win now needs invested ≥ 20% **and** cash left ≥ 10%.
+- **Income concentration title** names the share it measures: "{second} brings X% of your
+  income" (X = second source ÷ income). Body unchanged.
+- **One emergency number.** The Invest card shows A2: coreBuffer against 6 × needMonthly
+  ("Liquid savings cover N months"), hidden target until A2 is available (2 usable months).
+  The category named "Emergency fund" is no longer special.
+- **Untagged spend.** Current-month expense in category "Unknown" (bank mail) plus pending UPI
+  payments. Shown as one line with "Tag now" when > 0. Still counted as spent (conservative).
+
+### C1. Usual and like-for-like (the "vs usual" chip)
+- History = the last **6** complete months before the viewed month that have at least one entry
+  (fewer than **3** → "Not enough months yet", no chip).
+- Like for like: when the viewed month is the current month at day d, each history month is cut
+  to its first min(d, its length) days. A past month is compared whole.
+- `usual = median(history)`, `swing = 1.4826 × median(|x − usual|)` (MAD).
+- Flag only when `|value − usual| > max(1.5 × swing, 10% of usual, ₹500)`. Otherwise the chip
+  says "Usual". Above / below are said in words ("↑ ₹1,900 above usual"), never colour alone.
+- Applied to: income, spent, invested, cash left (the This month tiles on Trends at 1 month)
+  and each spending category.
+
+C1 history = the last 6 earlier months that have any entry, looking back up to 12 months.
+
+### C2. What moved
+When spent is flagged above usual (C1), name the categories whose own increase over their usual
+is largest, at most 2, each with its share of all category increases (`increase_cat ÷ Σ positive
+increases`), only those ≥ 15%. (Not `÷ (spent − usual)`: when other categories fall, one rise can be
+more than the whole net rise and would read as "111% of rise".) Title: "Spending is ₹X above your usual for d days" (past
+month: "… for {month}").
+
+### C3. Periods (Trends chips 3 and 6 months)
+Chips here read "↑ ₹X vs the n months before" / "About the same", never "usual". An earlier total
+of 0 or below still compares (bar uses |earlier|). Trends tiles show the same cut numbers the chips
+compare. "Rising N months in a row" does not count a rise from 0.
+Period = the n months ending at the viewed month; compared with the n months before it, where the
+last month of both periods is cut to the same d days (C1). Every month of the earlier period must
+have entries, else "Not enough months yet". Flag when the difference is over
+max(10% of the earlier period, ₹500 × n). The category card uses the same period. Each category
+shows its last 6 months as mini bars (the current month to date last) and "Rising N months in a
+row" when the last N ≥ 3 complete months each rose, else "Steady" or the C1 chip.
+
+### C4. Finding titles
+Card titles state the finding instead of naming the card: "Food took 37% of spending"
+(largest category ÷ spent), "Of ₹X, ₹Y is still cash".
+
+### G1. Goal pace
+- **On-track line** per target: `expected = target × elapsed ÷ total days` (start → target date,
+  capped at target), rounded to ₹1 (rupees) or 0.01 g (grams) so it reads as a plain number.
+  `pace = have − expected`. Behind when pace < 0 and the target is not
+  reached; the goal is "Behind" when any target is behind by more than 2% of its target.
+- **Likely finish** (needs ≥ 61 days since start and have > 0): at `rate = have ÷ months since
+  start`. Range from the fastest and slowest of the last 3 complete months' linked amounts, using
+  only months that begin on or after the start date; no upper end when the slowest month is 0.
+  Kept so earliest ≤ likely ≤ latest.
+- **Worst goal first**: goals are ordered by how far the furthest-behind target is, as a share
+  of that target.
+- **Goals need ₹X a month** = Σ per-month need (Part 2 of goals: remaining ÷ whole months left) of
+  rupee targets of active goals; gram targets listed apart (no gold price yet).
+  **You linked** = average of investments linked to any goal over the last 3 complete months;
+  **Not linked** = average of all investments over those months − linked.
+- Shown on Insights → This month as one card (worst goal first) and a "Goal pace" page.
+
 ---
 
 ## Part 5: Mapping table

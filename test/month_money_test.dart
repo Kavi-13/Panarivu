@@ -182,7 +182,7 @@ void main() {
       final s = app.incomeSplit;
       expect(s.base, rs(29850));
       expect(s.overBy, 0);
-      expect([for (final p in s.parts) p.label], ['Spent', 'Invested', 'Left']);
+      expect([for (final p in s.parts) p.label], ['Spent', 'Invested', 'Cash left']);
       expect(pctFine(s.parts.last.share), '0.5%');
     });
 

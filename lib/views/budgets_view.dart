@@ -6,6 +6,7 @@ import '../controllers/view_models.dart';
 import '../core/format.dart';
 import '../core/theme.dart';
 import '../models/categories.dart';
+import '../models/insights.dart';
 import 'widgets/amount_field.dart';
 import 'widgets/category_editor.dart';
 import 'widgets/collapsible_section.dart';
@@ -224,21 +225,29 @@ class _SplitCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = app.summary;
-    final kept = s.keptRatio;
-    final has = kept != null;
+    final invested = s.investedRatio, cash = s.cashLeftRatio;
+    final has = invested != null && cash != null;
+    final tone = app.cashLeftTone;
     String v(double r) => has ? pct(r) : '—';
-    Widget cell(String name, Color dot, double r, String limit, bool off) => Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(children: [
-              Dot(dot),
-              const SizedBox(width: 6),
-              Flexible(child: Text('$name ${v(r)}', style: AppText.num.copyWith(fontWeight: FontWeight.w600))),
-            ]),
-            const SizedBox(height: 2),
-            Text(has && off ? '$limit · off' : limit, style: AppText.label.copyWith(color: has && off ? AppColors.warn : null)),
-          ],
+    Widget row(String name, Color dot, double r, String aim, {Color? aimColor}) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 3),
+          child: Row(children: [
+            Dot(dot),
+            const SizedBox(width: AppSpace.sm),
+            Expanded(child: Text(name, style: AppText.num)),
+            Text(v(r), style: AppText.num.copyWith(fontWeight: FontWeight.w600)),
+            const SizedBox(width: AppSpace.md),
+            SizedBox(
+              width: 120,
+              child: Text(aim, textAlign: TextAlign.right, style: AppText.label.copyWith(color: has ? aimColor : null)),
+            ),
+          ]),
         );
+    final cashAim = switch (tone) {
+      InsightLevel.risk => 'Under 5% · risk',
+      InsightLevel.watch => 'Under 10% · low',
+      _ => '10%+ · ok',
+    };
     return AppCard(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         const CardTitle('50 / 30 / 20 check'),
@@ -247,20 +256,23 @@ class _SplitCard extends StatelessWidget {
             ? [
                 (s.needsRatio, AppColors.chartExpense),
                 (s.wantsRatio, AppColors.warn),
-                (kept < 0 ? 0 : kept, AppColors.chartIncome),
+                (invested, AppColors.invest),
+                (cash < 0 ? 0 : cash, AppColors.income),
               ]
             : const []),
         const SizedBox(height: AppSpace.md),
-        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Expanded(child: cell('Needs', AppColors.chartExpense, s.needsRatio, 'limit ${pct(splitNeedsLimit)}', app.needsOverLimit)),
-          const SizedBox(width: AppSpace.sm),
-          Expanded(child: cell('Wants', AppColors.warn, s.wantsRatio, 'limit ${pct(splitWantsLimit)}', app.wantsOverLimit)),
-          const SizedBox(width: AppSpace.sm),
-          Expanded(child: cell('Kept', AppColors.chartIncome, kept ?? 0, 'goal ${pct(splitKeptGoal)}+', app.keptBelowGoal)),
-        ]),
+        row('Needs', AppColors.chartExpense, s.needsRatio, 'Aim ${pct(splitNeedsLimit)} or less',
+            aimColor: app.needsOverLimit ? AppColors.warn : null),
+        row('Wants', AppColors.warn, s.wantsRatio, 'Aim ${pct(splitWantsLimit)} or less',
+            aimColor: app.wantsOverLimit ? AppColors.warn : null),
+        row('Invested', AppColors.invest, invested ?? 0, 'Aim ${pct(splitInvestGoal)}+',
+            aimColor: app.investedBelowGoal ? AppColors.warn : null),
+        row('Cash left', AppColors.income, cash ?? 0, cashAim, aimColor: tone?.color),
         const SizedBox(height: AppSpace.sm),
         Text(
-          has ? 'Needs and Wants follow the tag on each of your categories.' : 'Log income this month to see the split.',
+          has
+              ? 'Needs and Wants follow the tag on each of your categories. Investing is not cash: both are shown.'
+              : 'Log income this month to see the split.',
           style: AppText.label,
         ),
       ]),

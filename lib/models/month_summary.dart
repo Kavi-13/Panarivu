@@ -135,7 +135,18 @@ class MonthSummary {
 
   int get pacePerDay => limitTotal == 0 ? 0 : limitTotal ~/ daysInThisMonth;
 
-  double? get keptRatio => income == 0 ? null : (income - spent) / income;
+  /// Spec Part 4c P0: investing and cash are never added together in a ratio.
+  double? get investedRatio => income == 0 ? null : invested / income;
+  double? get cashLeftRatio => income == 0 ? null : left / income;
+
+  /// Bank-mail spend nobody has tagged yet (category Unknown) and UPI payments not yet
+  /// confirmed. Both still count as spent.
+  late final int unknownSpent = entries
+      .where((e) => e.kind == EntryKind.expense && e.category == Categories.unknown)
+      .fold(0, (a, e) => a + e.amountPaise);
+  late final int pendingSpent =
+      entries.where((e) => e.kind == EntryKind.expense && e.pending && e.category != Categories.unknown).fold(0, (a, e) => a + e.amountPaise);
+  int get untaggedSpent => unknownSpent + pendingSpent;
   double get needsRatio => income == 0 ? 0 : needSpent / income;
   double get wantsRatio => income == 0 ? 0 : wantSpent / income;
 

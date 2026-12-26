@@ -18,6 +18,8 @@ import 'package:budget_tracker/data/reminder_scheduler.dart';
 import 'package:budget_tracker/data/repository.dart';
 import 'package:budget_tracker/models/bulk_split.dart';
 import 'package:budget_tracker/models/entry.dart';
+import 'package:budget_tracker/models/goals.dart';
+import 'package:budget_tracker/models/categories.dart';
 import 'package:budget_tracker/models/split.dart';
 import 'package:budget_tracker/views/bulk_entry_view.dart';
 import 'package:budget_tracker/views/insights_view.dart';
@@ -617,6 +619,59 @@ void main() {
           await tester.pumpAndSettle();
         }
         await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/light_13_december_$name.png'));
+      });
+    }
+  });
+
+  // Spec Part 4c (v1.12): vs usual, what moved, untagged, period comparison, goal pace.
+  group('insights v1.12', () {
+    Future<AppController> app12() async {
+      final repo = MemoryRepository();
+      await seedSample(repo);
+      await _seedHistory(repo);
+      await repo.setInt(SettingKeys.investGoal, rs(7500));
+      await repo.saveEntries([
+        for (var d = 3; d <= 24; d += 3) exp(650, DateTime(2026, 11, d), 'Outing'),
+        Entry(kind: EntryKind.expense, amountPaise: rs(1240), day: dayKey(DateTime(2026, 11, 20)), category: Categories.unknown),
+      ]);
+      final app = AppController(repo, clock: () => DateTime(2026, 11, 24))..themePref = ThemePref.light;
+      await app.load();
+      await app.saveGoal(Goal(
+        name: "Amma & Appa's 60th",
+        startDay: dayKey(DateTime(2026, 5, 1)),
+        targetDay: dayKey(DateTime(2027, 8, 15)),
+        onHome: false,
+        targets: [GoalTarget(category: 'Mutual fund SIP', amount: rs(60000))],
+      ));
+      return app;
+    }
+
+    for (final name in ['month', 'trends3', 'pace']) {
+      testWidgets('light v112 $name', (tester) async {
+        tester.view
+          ..physicalSize = const Size(_w * 2, _hTall * 2)
+          ..devicePixelRatio = 2;
+        tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+        addTearDown(() {
+          tester.view.reset();
+          tester.platformDispatcher.clearPlatformBrightnessTestValue();
+        });
+        late AppController app;
+        await tester.runAsync(() async => app = await app12());
+        await tester.pumpWidget(_shell(app, NavController()..go(AppTab.insights)));
+        await tester.pumpAndSettle();
+        if (name == 'trends3') {
+          await tester.tap(find.text('Trends'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('3 months'));
+          await tester.pumpAndSettle();
+        } else if (name == 'pace') {
+          await tester.tap(find.text('This month'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.textContaining('Goals need '));
+          await tester.pumpAndSettle();
+        }
+        await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/light_14_v112_$name.png'));
       });
     }
   });
