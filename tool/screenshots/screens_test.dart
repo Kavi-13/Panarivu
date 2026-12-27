@@ -441,10 +441,10 @@ void main() {
 
     // Marketing reel: the UPI app list, on a phone-height screen.
     testWidgets('light marketing pay apps', (tester) async {
-      final (_, ctx) = await start(tester);
+      await start(tester);
       tester.view.physicalSize = const Size(_w * 2, 915 * 2);
       await tester.pumpAndSettle();
-      openPay(ctx, upi: FakeUpiLauncher(installed: const [
+      openPay(tester.element(find.byType(Scaffold).first), upi: FakeUpiLauncher(installed: const [
         UpiApp(UpiApp.paytmPackage, 'Paytm'),
         UpiApp('com.google.android.apps.nbu.paisa.user', 'Google Pay'),
         UpiApp('com.phonepe.app', 'PhonePe'),
