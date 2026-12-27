@@ -103,7 +103,7 @@ class _BankMailSettingsViewState extends State<BankMailSettingsView> {
               Text('Your own names (exactly as the bank writes them) and UPI IDs, separated by commas. Mails to or from them are skipped, '
                   'so moving money between your accounts is not counted as income or spending.', style: AppText.small),
               const SizedBox(height: AppSpace.sm),
-              TextField(controller: _self, decoration: const InputDecoration(hintText: 'Kaviraj P.R, kavi7344@ptyes')),
+              TextField(controller: _self, decoration: const InputDecoration(hintText: 'Your name as the bank writes it, you@okaxis')),
               const SizedBox(height: AppSpace.sm),
               Align(
                 alignment: Alignment.centerRight,

@@ -621,6 +621,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Sender mail IDs'), findsOneWidget);
     expect(tester.widget<TextField>(find.byType(TextField).first).controller!.text, 'alerts@hdfcbank.bank.in');
+    final hints = [for (final f in tester.widgetList<TextField>(find.byType(TextField))) f.decoration?.hintText ?? ''];
+    expect(hints.any((h) => h.toLowerCase().contains('kavi')), isFalse, reason: 'hints must not show a real person');
     expect(find.text('Not synced yet'), findsOneWidget);
     expect(find.text('12 Dec'), findsOneWidget, reason: 'Sync from = 7 days ago');
   });

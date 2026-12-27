@@ -24,6 +24,12 @@ import 'package:budget_tracker/models/split.dart';
 import 'package:budget_tracker/views/bulk_entry_view.dart';
 import 'package:budget_tracker/views/insights_view.dart';
 import 'package:budget_tracker/views/goals_view.dart';
+import 'package:budget_tracker/controllers/reconcile_controller.dart';
+import 'package:budget_tracker/data/gmail_source.dart';
+import 'package:budget_tracker/models/reconcile/payment_email.dart';
+import 'package:budget_tracker/models/upi.dart';
+import 'package:budget_tracker/views/reconcile_view.dart';
+import 'package:budget_tracker/views/bank_mail_settings_view.dart';
 import 'package:budget_tracker/views/expense_sheet.dart';
 import 'package:budget_tracker/views/pay_view.dart';
 import 'package:budget_tracker/views/person_view.dart';
@@ -433,6 +439,33 @@ void main() {
       return c;
     }
 
+    // Marketing reel: the UPI app list, on a phone-height screen.
+    testWidgets('light marketing pay apps', (tester) async {
+      final (_, ctx) = await start(tester);
+      tester.view.physicalSize = const Size(_w * 2, 915 * 2);
+      await tester.pumpAndSettle();
+      openPay(ctx, upi: FakeUpiLauncher(installed: const [
+        UpiApp(UpiApp.paytmPackage, 'Paytm'),
+        UpiApp('com.google.android.apps.nbu.paisa.user', 'Google Pay'),
+        UpiApp('com.phonepe.app', 'PhonePe'),
+        UpiApp('in.org.npci.upiapp', 'BHIM'),
+      ]), images: FakeQrImages(), scanner: false);
+      await tester.pumpAndSettle();
+      final c = tester.element(find.byType(PayView)).read<PayController>();
+      await tester.runAsync(c.loadApps);
+      c.scanned('upi://pay?pa=saravanabhavan@icici&pn=Saravana%20Bhavan&mc=5812');
+      c.setAmount('1200');
+      c.setCategory('Food & groceries');
+      c.setNote('Team dinner');
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/light_16_pay_details.png'));
+      await tester.ensureVisible(find.text('Other UPI app'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Other UPI app'));
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/light_16_pay_apps.png'));
+    });
+
     testWidgets('light home with Scan & pay', (tester) async {
       await start(tester);
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/light_11a_home_pay.png'));
@@ -735,4 +768,100 @@ void main() {
       });
     }
   });
+
+  // Marketing reel: bank mails become entries (Gmail stand-in with HDFC-style alerts).
+  group('marketing mail', () {
+    final now = DateTime(2026, 11, 24, 13, 0);
+    RawEmail debit(String id, String rupees, String vpa, String name, DateTime at, String ref) => RawEmail(
+          id: id,
+          from: 'HDFC Bank InstaAlerts <alerts@hdfcbank.bank.in>',
+          subject: 'You have done a UPI txn. Check details!',
+          body: 'Rs.$rupees is debited from your account ending 9354 towards VPA $vpa ($name) on 24-11-26. '
+              'UPI transaction reference no.: $ref.',
+          receivedAt: at,
+        );
+
+    Future<(AppController, ReconcileController)> mailApp() async {
+      final repo = MemoryRepository();
+      await seedSample(repo);
+      await _seedHistory(repo);
+      final app = AppController(repo, clock: () => now)..themePref = ThemePref.light;
+      await app.load();
+      Future<void> pay(String vpa, String name, int rupees, DateTime at) => app.savePayment(
+          payee: UpiPayee.manual(vpa, name), totalPaise: rupees * 100, category: 'Food & groceries',
+          day: at, upiRef: Entry.appRef(at), pending: true);
+      await pay('hotel@icici', 'Saravana Bhavan', 1200, DateTime(2026, 11, 24, 12, 40));
+      await pay('milk@okaxis', 'Santhi Milks', 60, DateTime(2026, 11, 24, 8, 5));
+      final mail = _MarketingMail([
+        debit('m1', '1,200.00', 'hotel@icici', 'SARAVANA BHAVAN', DateTime(2026, 11, 24, 12, 41), '432811112222'),
+        debit('m2', '60.00', 'milk@okaxis', 'SANTHI MILKS', DateTime(2026, 11, 24, 8, 6), '432833334444'),
+        debit('m3', '349.00', 'swiggy@axl', 'SWIGGY', DateTime(2026, 11, 23, 21, 10), '432855556666'),
+        debit('m4', '299.00', 'jio@paytm', 'JIO PREPAID', DateTime(2026, 11, 22, 18, 2), '432877778888'),
+      ]);
+      final c = ReconcileController(app, mail);
+      await c.init();
+      await c.setEnabled(true);
+      await c.connect();
+      return (app, c);
+    }
+
+    for (final name in ['confirm', 'unknown', 'settings']) {
+      testWidgets('light marketing mail $name', (tester) async {
+        tester.view
+          ..physicalSize = const Size(_w * 2, _h * 2)
+          ..devicePixelRatio = 2;
+        tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+        addTearDown(() {
+          tester.view.reset();
+          tester.platformDispatcher.clearPlatformBrightnessTestValue();
+        });
+        late AppController app;
+        late ReconcileController rc;
+        await tester.runAsync(() async => (app, rc) = await mailApp());
+        await tester.pumpWidget(MultiProvider(
+          providers: [
+            ChangeNotifierProvider.value(value: app),
+            ChangeNotifierProvider.value(value: NavController()),
+            ChangeNotifierProvider.value(value: ReminderController(app, FakeReminderScheduler())),
+            ChangeNotifierProvider.value(value: rc),
+          ],
+          child: const BudgetApp(),
+        ));
+        await tester.pumpAndSettle();
+        final ctx = tester.element(find.byType(Scaffold).first);
+        if (name == 'settings') {
+          openBankMailSettings(ctx);
+        } else {
+          openReconcile(ctx);
+        }
+        await tester.pumpAndSettle();
+        if (name == 'unknown') {
+          await tester.tap(find.textContaining('Unknown ('));
+          await tester.pumpAndSettle();
+        }
+        await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/light_16_mail_$name.png'));
+      });
+    }
+  });
+}
+
+class _MarketingMail implements PaymentEmailSource {
+  _MarketingMail(this.mails);
+  final List<RawEmail> mails;
+  String? _account;
+  @override
+  bool get available => true;
+  @override
+  String? get account => _account;
+  @override
+  Future<void> restore() async {}
+  @override
+  Future<void> connect() async => _account = 'you@gmail.com';
+  @override
+  Future<void> disconnect() async => _account = null;
+  @override
+  Future<List<String>> listIds(DateTime from, DateTime to, List<String> senders, {int max = 300}) async =>
+      [for (final m in mails) if (!m.receivedAt.isBefore(from) && !m.receivedAt.isAfter(to)) m.id];
+  @override
+  Future<RawEmail> get(String id) async => mails.firstWhere((m) => m.id == id);
 }
