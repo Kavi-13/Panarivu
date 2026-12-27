@@ -423,12 +423,13 @@ extension ViewModels on AppController {
   EmergencyCover get emergency {
     final r = mindset.runway;
     final ready = r.available && r.needMonthly > 0;
-    final target = r.needMonthly * 6;
+    final need = _wholeRupees(r.needMonthly.toDouble()); // shown in rupees; months use the exact figure
+    final target = need * 6;
     return (
       ready: ready,
       buffer: r.coreBuffer,
       target: target,
-      needMonthly: r.needMonthly,
+      needMonthly: need,
       months: r.coreRunway ?? 0,
       ratio: !ready || target == 0 ? 0 : (r.coreBuffer / target).clamp(0, 1).toDouble(),
     );

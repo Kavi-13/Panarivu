@@ -23,6 +23,7 @@ import 'package:budget_tracker/models/categories.dart';
 import 'package:budget_tracker/models/split.dart';
 import 'package:budget_tracker/views/bulk_entry_view.dart';
 import 'package:budget_tracker/views/insights_view.dart';
+import 'package:budget_tracker/views/goals_view.dart';
 import 'package:budget_tracker/views/expense_sheet.dart';
 import 'package:budget_tracker/views/pay_view.dart';
 import 'package:budget_tracker/views/person_view.dart';
@@ -672,6 +673,65 @@ void main() {
           await tester.pumpAndSettle();
         }
         await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/light_14_v112_$name.png'));
+      });
+    }
+  });
+
+  // Marketing reel: a goal in grams of gold plus rupees, tracked on Home.
+  group('marketing', () {
+    Future<AppController> goalApp() async {
+      final repo = MemoryRepository();
+      await seedSample(repo);
+      await _seedHistory(repo);
+      await repo.setInt(SettingKeys.investGoal, rs(7500));
+      await repo.addCategory('Gold', Need.need, type: MasterType.investment, liquidity: Liquidity.growth, unit: MeasureUnit.grams);
+      final app = AppController(repo, clock: () => DateTime(2026, 11, 24))..themePref = ThemePref.light;
+      await app.load();
+      await app.saveGoal(Goal(
+        name: "Amma & Appa's 60th wedding",
+        startDay: dayKey(DateTime(2026, 1, 1)),
+        targetDay: dayKey(DateTime(2027, 8, 15)),
+        onHome: true,
+        targets: [const GoalTarget(category: 'Gold', amount: 8000), GoalTarget(category: 'Emergency fund', amount: rs(60000))],
+      ));
+      await app.saveGoal(Goal(
+        name: 'Diwali 2027 fund',
+        startDay: dayKey(DateTime(2026, 6, 1)),
+        targetDay: dayKey(DateTime(2027, 10, 20)),
+        onHome: true,
+        targets: [GoalTarget(category: 'Mutual fund SIP', amount: rs(20000))],
+      ));
+      final g1 = app.goals.firstWhere((g) => g.name.startsWith('Amma')).id;
+      final g2 = app.goals.firstWhere((g) => g.name.startsWith('Diwali')).id;
+      await repo.saveEntries([
+        Entry(kind: EntryKind.investment, amountPaise: rs(13200), day: dayKey(DateTime(2026, 3, 8)), category: 'Gold', quantityMg: 2000, goalId: g1),
+        Entry(kind: EntryKind.investment, amountPaise: rs(10300), day: dayKey(DateTime(2026, 9, 12)), category: 'Gold', quantityMg: 1500, goalId: g1),
+        Entry(kind: EntryKind.investment, amountPaise: rs(24000), day: dayKey(DateTime(2026, 6, 4)), category: 'Emergency fund', goalId: g1),
+        Entry(kind: EntryKind.investment, amountPaise: rs(9000), day: dayKey(DateTime(2026, 10, 3)), category: 'Mutual fund SIP', goalId: g2),
+      ]);
+      await app.load();
+      return app;
+    }
+
+    for (final name in ['home', 'goals', 'invest']) {
+      testWidgets('light marketing $name', (tester) async {
+        tester.view
+          ..physicalSize = const Size(_w * 2, _hTall * 2)
+          ..devicePixelRatio = 2;
+        tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+        addTearDown(() {
+          tester.view.reset();
+          tester.platformDispatcher.clearPlatformBrightnessTestValue();
+        });
+        late AppController app;
+        await tester.runAsync(() async => app = await goalApp());
+        await tester.pumpWidget(_shell(app, NavController()..go(name == 'invest' ? AppTab.invest : AppTab.home)));
+        await tester.pumpAndSettle();
+        if (name == 'goals') {
+          openGoals(tester.element(find.byType(Scaffold).first));
+          await tester.pumpAndSettle();
+        }
+        await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/light_15_marketing_$name.png'));
       });
     }
   });

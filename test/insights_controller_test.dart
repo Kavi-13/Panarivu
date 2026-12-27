@@ -47,9 +47,18 @@ void main() {
     final c = app.emergency;
     expect(c.ready, isTrue);
     expect(c.buffer, rs(18500));
-    expect(c.needMonthly, app.mindset.runway.needMonthly);
+    expect(c.needMonthly, (app.mindset.runway.needMonthly / 100).round() * 100, reason: 'whole rupees on screen');
     expect(c.target, c.needMonthly * 6);
-    expect(c.months, closeTo(18500 * 100 / c.needMonthly, 0.01));
+    expect(c.months, closeTo(18500 * 100 / app.mindset.runway.needMonthly, 0.01));
+    expect(c.needMonthly % 100, 0);
+  });
+
+  test('the emergency numbers show whole rupees even when the usual needs have paise', () async {
+    final app = await appWith([...history(), spend(100.37, DateTime(2026, 10, 9), 'Rent'), spend(55.11, DateTime(2026, 11, 9), 'Rent')]);
+    final c = app.emergency;
+    expect(app.mindset.runway.needMonthly % 100, isNot(0), reason: 'the fixture must really have paise');
+    expect(c.needMonthly % 100, 0);
+    expect(c.target % 100, 0);
   });
 
   test('untagged spend reaches the month summary', () async {
