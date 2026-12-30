@@ -713,7 +713,34 @@ extension UnknownEntryView on Entry {
   String get unknownLine => '${dayShort.format(fromDayKey(day))} · $note${bankRef == null ? '' : ' · ref $bankRef'}';
 }
 
+extension PaidBackView on PaidBack {
+  String get title => '${who.person.name} paid you ${inr(amountPaise)}';
+  String get line => '${entry?.unknownLine ?? mail!.line}${payee == null ? '' : ' · $payee'}';
+  String get owesLine {
+    final first = who.person.name.split(RegExp(r'\s+')).first;
+    return '$first owes you ${inr(who.owesYou)}. After this: ${inr(who.owesYou - amountPaise)}.';
+  }
+}
+
 extension ReconcileStatusView on ReconcileController {
+  /// Waiting for the user: payments to confirm, paid-back checks and Unknown to tag.
+  int get waitingCount {
+    final offered = paidBack;
+    final u = unknownShownFor(offered);
+    return toConfirm.length + offered.length + u.entries.length + u.mails.length;
+  }
+
+  /// Unknown items not already offered as "Paid you back?".
+  ({List<Entry> entries, List<PaymentEvidence> mails}) get unknownShown => unknownShownFor(paidBack);
+
+  ({List<Entry> entries, List<PaymentEvidence> mails}) unknownShownFor(List<PaidBack> paidBack) {
+    final offered = {for (final p in paidBack) p.key};
+    return (
+      entries: [for (final e in unknownEntries) if (!offered.contains('e${e.id}')) e],
+      mails: [for (final m in newMails) if (!offered.contains('m${m.messageId}')) m],
+    );
+  }
+
   /// "Last synced 20 Dec, 10:42 AM · 1 confirmed · 2 saved as Unknown · 1 self transfer skipped".
   String get syncStatus {
     final last = lastSync;

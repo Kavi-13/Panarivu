@@ -28,6 +28,10 @@ enum MailList {
 
   /// The user's own names and UPI IDs: mails to/from these are self transfers, skipped.
   self,
+
+  /// The connected Gmail address (one value), so a reopen restores it without the
+  /// Google sign-in sheet. Belongs to this phone; not in backups.
+  account,
 }
 
 /// Settings keys for bank mail sync (the int `settings` table; dates as ms since epoch).

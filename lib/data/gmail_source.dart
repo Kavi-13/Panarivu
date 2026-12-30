@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import 'package:google_sign_in/google_sign_in.dart';
+import 'package:google_sign_in_platform_interface/google_sign_in_platform_interface.dart'
+    show AuthorizationRequestDetails, ClientAuthorizationTokensForScopesParameters, GoogleSignInPlatform;
 import 'package:http/http.dart' as http;
 
 import '../models/reconcile/payment_email.dart';
@@ -13,8 +15,9 @@ abstract class PaymentEmailSource {
   /// The signed-in address, or null.
   String? get account;
 
-  /// Tries to restore an earlier sign-in silently. Never shows UI.
-  Future<void> restore();
+  /// Restores an earlier connection silently, never showing UI: when Google still
+  /// holds the Gmail grant, [account] (the address saved at connect) is connected.
+  Future<void> restore({String? account});
 
   /// Asks the user to pick an account and allow read-only Gmail access.
   Future<void> connect();
@@ -62,14 +65,15 @@ class GmailSource implements PaymentEmailSource {
   final http.Client _http;
   final Future<Map<String, String>> Function()? _testHeaders;
   final _signIn = GoogleSignIn.instance;
-  GoogleSignInAccount? _user;
+  GoogleSignInAccount? _user; // only right after connect(); null after a reopen
+  String? _account;
   bool _initialised = false;
 
   @override
   bool get available => _clientId.isNotEmpty;
 
   @override
-  String? get account => _user?.email;
+  String? get account => _account;
 
   Future<void> _init() async {
     if (_initialised) return;
@@ -77,19 +81,36 @@ class GmailSource implements PaymentEmailSource {
     _initialised = true;
   }
 
+  /// The Gmail grant is checked on its own: reading mail needs authorization, not a
+  /// sign-in. (attemptLightweightAuthentication() shows Google's account sheet on Android
+  /// when it can't sign in silently, which looked like a login loop on every reopen.)
+  /// Every silent request names the saved address, so the token is that account's (not
+  /// whichever account Android picks) and disconnect() can revoke it. No saved address
+  /// (disconnected, or connected before 1.13): not connected; Connect asks once.
   @override
-  Future<void> restore() async {
-    if (!available) return;
+  Future<void> restore({String? account}) async {
+    _account = null;
+    if (!available || account == null) return;
     await _init();
-    _user = await _signIn.attemptLightweightAuthentication();
+    if (await _silentToken(account) != null) _account = account;
+  }
+
+  /// A Gmail token for [email] without any UI, or null when Google wants the user again.
+  Future<String?> _silentToken(String email) async {
+    final t = await GoogleSignInPlatform.instance.clientAuthorizationTokensForScopes(ClientAuthorizationTokensForScopesParameters(
+      request: AuthorizationRequestDetails(scopes: const [scope], userId: null, email: email, promptIfUnauthorized: false),
+    ));
+    return t?.accessToken;
   }
 
   @override
   Future<void> connect() async {
     if (!available) throw StateError('Gmail is not set up in this build');
     await _init();
-    _user = await _signIn.authenticate(scopeHint: const [scope]);
-    await _user!.authorizationClient.authorizeScopes(const [scope]);
+    final user = await _signIn.authenticate(scopeHint: const [scope]);
+    await user.authorizationClient.authorizeScopes(const [scope]);
+    _user = user;
+    _account = user.email;
   }
 
   @override
@@ -98,23 +119,35 @@ class GmailSource implements PaymentEmailSource {
     await _init();
     await _signIn.disconnect(); // revokes the grant, not just signs out
     _user = null;
+    _account = null;
   }
 
   Future<Map<String, String>> _headers() async {
     final t = _testHeaders;
     if (t != null) return t();
-    final u = _user;
-    if (u == null) throw const GmailNotConnected();
-    // Reuses the grant silently; prompts only if Google asks for it again.
-    final h = await u.authorizationClient.authorizationHeaders(const [scope], promptIfNecessary: true);
-    if (h == null) throw const GmailNotConnected();
+    final a = _account;
+    if (a == null) throw const GmailNotConnected();
+    // Right after connect the user's own client may prompt. After a reopen only a silent
+    // token for the saved address: a lost grant shows "Reconnect", never a surprise sheet.
+    final user = _user;
+    final Map<String, String>? h;
+    if (user != null) {
+      h = await user.authorizationClient.authorizationHeaders(const [scope], promptIfNecessary: true);
+    } else {
+      final token = await _silentToken(a);
+      h = token == null ? null : {'Authorization': 'Bearer $token'};
+    }
+    if (h == null) {
+      _account = null;
+      throw const GmailNotConnected();
+    }
     return h;
   }
 
   Future<Map<String, dynamic>> _get(String path, Map<String, String> headers, [Map<String, String>? params]) async {
     final res = await _http.get(Uri.parse('$_api/$path').replace(queryParameters: params), headers: headers);
     if (res.statusCode == 401) {
-      await _user?.authorizationClient.clearAuthorizationToken(accessToken: headers['Authorization']!.substring(7));
+      await _signIn.authorizationClient.clearAuthorizationToken(accessToken: headers['Authorization']!.substring(7));
       throw const GmailNotConnected();
     }
     if (res.statusCode != 200) throw http.ClientException('Gmail ${res.statusCode}: ${res.reasonPhrase}');

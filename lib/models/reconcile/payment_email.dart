@@ -1,3 +1,4 @@
+import '../ledger.dart';
 /// One transaction found in an email: the bank's own record of money leaving or
 /// arriving. Pure model: no I/O. Built by [PaymentEmailParser] from a fetched message.
 enum EvidenceStatus { success, failed }
@@ -97,6 +98,32 @@ class MailSync {
       if (joined(t) == joined(payee) || words(t).join(' ') == words(payee).join(' ')) return true;
     }
     return false;
+  }
+
+  /// Paid you back: the one person who owes you at least [amountPaise] and whose saved
+  /// name fits [payee] (the name the bank wrote). Every word of the saved name must be a
+  /// whole word of [payee], in any order and case; a one-letter word ("Suresh M") may
+  /// stand for a written-out one ("SURESH MANI"). Extra words on the bank side are fine.
+  /// Two people fit, or none: null (a suggestion is never a guess).
+  static PersonBalance? paidBackBy(String? payee, int amountPaise, List<PersonBalance> owing) {
+    if (payee == null) return null;
+    List<String> words(String s) => s.toLowerCase().split(RegExp(r'[^a-z0-9]+')).where((w) => w.isNotEmpty).toList();
+    final written = words(payee);
+    bool fits(String name) {
+      final mine = words(name);
+      if (mine.join().length < 3) return false;
+      if (!mine.any((w) => w.length >= 3 && written.contains(w))) return false; // initials alone never fit
+      final left = [...written];
+      for (final w in mine) {
+        final i = left.indexWhere((x) => x == w || (w.length == 1 && x.startsWith(w)));
+        if (i < 0) return false;
+        left.removeAt(i);
+      }
+      return true;
+    }
+
+    final hits = [for (final b in owing) if (b.owesYou >= amountPaise && fits(b.person.name)) b];
+    return hits.length == 1 ? hits.single : null;
   }
 
   static const selfVisible = 4;

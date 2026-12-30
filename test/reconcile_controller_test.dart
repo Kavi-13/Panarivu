@@ -33,12 +33,24 @@ class FakeMail implements PaymentEmailSource {
   bool get available => true;
   @override
   String? get account => _account;
+  /// Google still holds the Gmail grant (a silent restore works).
+  bool grant = true;
+  String? restoredWith;
+  int restores = 0;
   @override
-  Future<void> restore() async {}
+  Future<void> restore({String? account}) async {
+    restores++;
+    restoredWith = account;
+    if (grant && account != null) _account = account;
+  }
+
   @override
   Future<void> connect() async => _account = 'kavi@example.com';
   @override
-  Future<void> disconnect() async => _account = null;
+  Future<void> disconnect() async {
+    _account = null;
+    grant = false; // Google revokes the grant
+  }
   @override
   Future<List<String>> listIds(DateTime from, DateTime to, List<String> senders, {int max = 300}) async {
     if (failWith != null) throw failWith!;
@@ -112,6 +124,143 @@ void main() {
     expect(c.error, isNull);
     return c;
   }
+
+  group('stays connected (no sign-in sheet on reopen)', () {
+    test('connect remembers the address; a reopen restores it silently', () async {
+      final mail = FakeMail();
+      await connected(mail);
+      expect(await repo.mailList(MailList.account), ['kavi@example.com']);
+      final reopened = FakeMail();
+      final c2 = ReconcileController(app, reopened);
+      await c2.init();
+      expect(reopened.restoredWith, 'kavi@example.com');
+      expect(c2.connected, isTrue);
+      expect(c2.account, 'kavi@example.com');
+    });
+
+    test('Google no longer holds the grant: shown as not connected, nothing forgotten', () async {
+      await connected(FakeMail());
+      final reopened = FakeMail()..grant = false;
+      final c2 = ReconcileController(app, reopened);
+      await c2.init();
+      expect(c2.connected, isFalse);
+      expect(await repo.mailList(MailList.account), ['kavi@example.com'], reason: 'Reconnect reuses it');
+    });
+
+    test('after disconnect, a reopen stays disconnected even if Google still held a grant', () async {
+      final c = await connected(FakeMail());
+      await c.disconnect();
+      final reopened = FakeMail(); // grant still true: restore must not connect without a saved address
+      final c2 = ReconcileController(app, reopened);
+      await c2.init();
+      expect(reopened.restoredWith, isNull);
+      expect(c2.connected, isFalse);
+    });
+
+    test('disconnect forgets the address', () async {
+      final c = await connected(FakeMail());
+      await c.disconnect();
+      expect(await repo.mailList(MailList.account), isEmpty);
+    });
+
+    test('opening the app syncs when a payment is waiting', () async {
+      await connected(FakeMail());
+      await pending('hotel@icici', 'Saravana Bhavan', 1200, _paidAt);
+      now = _paidAt.add(const Duration(minutes: 10));
+      final reopened = FakeMail([debit('m1', '1,200.00', 'hotel@icici', 'SARAVANA BHAVAN', _paidAt.add(const Duration(minutes: 1)))]);
+      final c2 = ReconcileController(app, reopened);
+      await c2.init();
+      expect(reopened.windows, isNotEmpty, reason: 'synced on open');
+      expect(c2.autoConfirmed, hasLength(1));
+    });
+
+    test('opening the app with nothing waiting does not read Gmail', () async {
+      await connected(FakeMail());
+      final reopened = FakeMail();
+      final c2 = ReconcileController(app, reopened);
+      await c2.init();
+      expect(reopened.windows, isEmpty);
+    });
+  });
+
+  group('paid you back', () {
+    Future<int> raviOwes(int rupees) async {
+      await repo.saveEntries([Entry(kind: EntryKind.lent, amountPaise: rupees * 100, day: dayKey(DateTime(2026, 12, 1)), personId: -1)],
+          newPeople: const [Person(name: 'Ravi Kumar')]);
+      await app.load();
+      return app.ledger.balances.single.person.id!;
+    }
+
+    test('a money-in mail from someone who owes you is suggested; Yes records a repayment, not income', () async {
+      final id = await raviOwes(1500);
+      final mail = FakeMail([credit('c1', '500.00', 'RAVI KUMAR', 'ravi@okaxis', _paidAt.subtract(const Duration(hours: 2)))]);
+      final c = await connected(mail);
+      expect(c.paidBack, hasLength(1));
+      final p = c.paidBack.single;
+      expect((p.who.person.id, p.amountPaise), (id, 50000));
+      expect(await c.confirmPaidBack(p), isTrue);
+      expect(app.ledger.balances.single.owesYou, 100000);
+      expect(c.unknownEntries, isEmpty);
+      expect(c.paidBack, isEmpty);
+      final entries = await repo.entriesBetween(dayKey(DateTime(2026, 12, 1)), dayKey(DateTime(2026, 12, 31)));
+      expect(entries.where((e) => e.kind == EntryKind.income), isEmpty, reason: 'a repayment is never income');
+    });
+
+    test('a mail from the last hour is suggested too', () async {
+      await raviOwes(1500);
+      final c = await connected(FakeMail([credit('c1', '500.00', 'RAVI KUMAR', 'ravi@okaxis', _paidAt)]));
+      expect(c.paidBack, hasLength(1));
+      expect(await c.confirmPaidBack(c.paidBack.single), isTrue);
+      expect(app.ledger.balances.single.owesYou, 100000);
+      expect(c.newMails, isEmpty);
+    });
+
+    test('Not this: hidden from To confirm, stays in Unknown to tag', () async {
+      await raviOwes(1500);
+      final c = await connected(FakeMail([credit('c1', '500.00', 'RAVI KUMAR', 'ravi@okaxis', _paidAt.subtract(const Duration(hours: 2)))]));
+      c.notPaidBack(c.paidBack.single);
+      expect(c.paidBack, isEmpty);
+      expect(c.unknownEntries, hasLength(1));
+    });
+
+    testWidgets('the card in To confirm records it with one tap, and it is not shown twice', (tester) async {
+      late ReconcileController c;
+      await tester.runAsync(() async {
+        await raviOwes(1500);
+        c = await connected(FakeMail([credit('c1', '500.00', 'RAVI KUMAR', 'ravi@okaxis', _paidAt.subtract(const Duration(hours: 2)))]));
+      });
+      await tester.pumpWidget(MultiProvider(
+        providers: [ChangeNotifierProvider.value(value: app), ChangeNotifierProvider.value(value: c)],
+        child: const MaterialApp(home: ReconcileView()),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text('Ravi Kumar paid you ₹500'), findsOneWidget);
+      expect(find.textContaining('Ravi owes you ₹1,500. After this: ₹1,000.'), findsOneWidget);
+      expect(find.text('Unknown (0)'), findsOneWidget, reason: 'offered once, not also in Unknown');
+      await tester.runAsync(() async {
+        await tester.tap(find.text('Yes, record repayment'));
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pumpAndSettle();
+      expect(app.ledger.balances.single.owesYou, 100000);
+      expect(find.text('Ravi Kumar paid you ₹500'), findsNothing);
+    });
+
+    test('two mails never offer more than the person owes', () async {
+      await raviOwes(500);
+      final c = await connected(FakeMail([
+        credit('c1', '500.00', 'RAVI KUMAR', 'ravi@okaxis', _paidAt.subtract(const Duration(hours: 3)), ref: '830200000011'),
+        credit('c2', '500.00', 'RAVI KUMAR', 'ravi@okaxis', _paidAt.subtract(const Duration(hours: 2)), ref: '830200000012'),
+      ]));
+      expect(c.paidBack, hasLength(1));
+    });
+
+    test('money out is never a repayment suggestion', () async {
+      await raviOwes(1500);
+      final c = await connected(FakeMail([debit('d1', '500.00', 'ravi@okaxis', 'RAVI KUMAR', _paidAt.subtract(const Duration(hours: 2)))]));
+      expect(c.paidBack, isEmpty);
+    });
+  });
 
   test('Entry keeps the pay time in its app ref; bankRef hides it', () async {
     await pending('milk@okaxis', 'Santhi Milks', 50, _paidAt);

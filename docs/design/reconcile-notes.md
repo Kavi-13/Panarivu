@@ -131,3 +131,29 @@ skips ₹1–2 verification credits, OTPs, offers.
   one-tap "Confirm". No evidence → manual Paid / Failed / Cancelled.
 * A failure is never decided automatically; Failed or Cancelled removes the pending entry.
 * The "Did it go through?" prompt stays as the fallback when no evidence is found.
+
+## 1.13.0: stays connected, sync on open, Paid you back (owner-approved 2026-12-30)
+
+Design: claude.ai artifact "Menu, Paid you back, Gmail fixes".
+
+**Stays connected.** Reading Gmail needs the Gmail grant, not a sign-in. A reopen no
+longer calls `attemptLightweightAuthentication()` (on Android it shows Google's account
+sheet whenever it can't sign in silently, which looked like a login loop). Instead
+`restore(account:)` asks only `authorizationForScopes([gmail.readonly])`, which never
+shows UI. The address is saved at connect (`MailList.account`, this phone only, not in
+backups) and cleared at disconnect. After a reopen a lost grant shows "not connected"
+(Reconnect), never a surprise Google sheet; only Connect may prompt.
+
+**When sync runs.** (1) App open, when a payment is pending; (2) back in the app (from the
+UPI app), when a payment is pending; (3) opening Reconcile or Sync now. At most once per
+2 minutes (`resumeGap`). No background scheduler.
+
+**Paid you back.** A money-in mail (New, or saved as Unknown income) is offered in
+To confirm as "<name> paid you ₹X?" when exactly one person who owes you at least X has
+a saved name whose every word is a whole word of the bank-written name (any order and
+case; a one-letter word may stand for a written-out one: "Suresh M" ~ "SURESH MANI").
+Yes → a repayment for that person (never income), via the normal Unknown tagging. Not
+this → stays in Unknown (this session). Offered items are not listed in Unknown too.
+
+**Menu.** ☰ on Home: Reconcile payments (count = to confirm + paid back + Unknown),
+Goals, Bank mail sync, Settings. Settings left Home's top bar for room.
