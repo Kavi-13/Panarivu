@@ -9,6 +9,7 @@ import '../controllers/view_models.dart';
 import '../core/format.dart';
 import '../core/theme.dart';
 import '../models/month_headline.dart';
+import 'bank_mail_settings_view.dart';
 import 'bulk_entry_view.dart';
 import 'app_menu.dart';
 import 'settings_view.dart';
@@ -33,7 +34,7 @@ class HomeView extends StatelessWidget {
     final s = app.summary;
     return Scaffold(
       drawer: const AppMenu(),
-      appBar: MonthAppBar(menu: true, actions: [
+      appBar: MonthAppBar(menu: true, menuDot: context.watch<ReconcileController?>()?.menuDot ?? false, actions: [
         IconButton(
           tooltip: 'Bulk entry',
           icon: const Icon(Icons.event_repeat),
@@ -64,6 +65,7 @@ class HomeView extends StatelessWidget {
         children: [
           const _Hero(),
           const _PendingPayments(),
+          const _MailCue(),
           const _BackupNudge(),
           PairRow(
             StatTile(label: 'Income', value: inr(s.income), valueColor: AppColors.income),
@@ -353,6 +355,47 @@ class _InvestCard extends StatelessWidget {
           Expanded(child: Text('Total put in: ${inr(inv.total)}', style: AppText.small)),
           Text(streak == 0 ? 'No streak yet' : (streak == 1 ? '1 month' : '$streak months in a row'), style: AppText.small),
         ]),
+      ]),
+    );
+  }
+}
+
+/// Bank mail needs the user: Gmail lost its connection, or a repayment to check.
+class _MailCue extends StatelessWidget {
+  const _MailCue();
+
+  @override
+  Widget build(BuildContext context) {
+    final rc = context.watch<ReconcileController?>();
+    if (rc == null) return const SizedBox.shrink();
+    final String title, body, action;
+    final void Function(BuildContext) open;
+    final IconData icon;
+    if (rc.needsReconnect) {
+      (title, body, action, open, icon) = (
+        'Gmail is not connected',
+        "Bank mail can't confirm payments or spot repayments until you connect again.",
+        'Reconnect',
+        openBankMailSettings,
+        Icons.link_off,
+      );
+    } else if (rc.paidBackHomeLine case final line?) {
+      (title, body, action, open, icon) = ('Paid you back?', line, 'Check', openReconcile, Icons.call_received);
+    } else {
+      return const SizedBox.shrink();
+    }
+    return AppCard(
+      highlight: true,
+      child: Row(children: [
+        Icon(icon, color: AppColors.warn),
+        const SizedBox(width: AppSpace.sm),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(title, style: AppText.cardTitle),
+            Text(body, style: AppText.small),
+          ]),
+        ),
+        TextButton(onPressed: () => open(context), child: Text(action)),
       ]),
     );
   }

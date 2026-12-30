@@ -144,6 +144,10 @@ shows UI. The address is saved at connect (`MailList.account`, this phone only, 
 backups) and cleared at disconnect. After a reopen a lost grant shows "not connected"
 (Reconnect), never a surprise Google sheet; only Connect may prompt.
 
+**Reconnect.** A silent restore that fails (no network at open) is tried again before
+each sync (resume, opening Reconcile). Sync on but Gmail not connected (lost grant, or
+connected before 1.13): Home shows "Gmail is not connected" with Reconnect, and ☰ shows a dot.
+
 **When sync runs.** (1) App open, when a payment is pending; (2) back in the app (from the
 UPI app), when a payment is pending; (3) opening Reconcile or Sync now. At most once per
 2 minutes (`resumeGap`). No background scheduler.
@@ -152,6 +156,11 @@ UPI app), when a payment is pending; (3) opening Reconcile or Sync now. At most 
 To confirm as "<name> paid you ₹X?" when exactly one person who owes you at least X has
 a saved name whose every word is a whole word of the bank-written name (any order and
 case; a one-letter word may stand for a written-out one: "Suresh M" ~ "SURESH MANI").
+Never offered: a bank name with a shop/company/refund/salary word (traders, stores, pvt,
+ltd, refund, salary…); and for a one-word saved name ("Ravi"), a bank name of more than
+two words. Two offers for one person never add up to more than they owe, and each card's
+"After this" counts the cards above it. A paid-back offer also shows on Home ("Paid you
+back?") and as the ☰ dot, so it isn't left counted as income.
 Yes → a repayment for that person (never income), via the normal Unknown tagging. Not
 this → stays in Unknown (this session). Offered items are not listed in Unknown too.
 

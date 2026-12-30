@@ -1,6 +1,6 @@
 # Panarivu: handoff for a new chat session
 
-Read this first, then `CLAUDE.md`. Last updated 2026-12-30, version 1.13.0.
+Read this first, then `CLAUDE.md`. Last updated 2026-12-30, version 1.13.1.
 
 ## Owner's standing rules (always)
 
@@ -20,7 +20,7 @@ Read this first, then `CLAUDE.md`. Last updated 2026-12-30, version 1.13.0.
 
 ```bash
 export PATH=/opt/flutter/bin:$PATH ANDROID_HOME=/opt/android-sdk
-flutter analyze && flutter test            # 924 tests at 1.13.0
+flutter analyze && flutter test            # 933 tests at 1.13.1
 flutter build apk --release --split-per-abi --split-debug-info=build/debug-info
 ```
 
@@ -36,7 +36,8 @@ Screenshots: `flutter test tool/screenshots/screens_test.dart --update-goldens` 
 | 1.10.1 | Paytm, PhonePe and other known UPI apps listed by package (`MainActivity.KNOWN_UPI_APPS` + `<queries>`) |
 | 1.10.2 | Step-by-step box before opening a gallery-route app (Paytm refuses shared QR images) |
 | 1.11.0 | **Goals** (schema **v8**): name, start and target date, any number of targets (investment type + amount). A type is counted in ₹ or **grams** (`BudgetCategory.unit`; Gold, Silver and Digital gold suggest grams; grams stored as integer mg). Add investment asks for grams and offers goal chips (only goal fitting: picked; 2+: choose; none: hidden; No goal allowed). Track on Home: up to 3, nearest date first. Past the date: "Date passed", keeps counting. One goal per investment entry. Code: `models/goals.dart`, `controllers/goal_edit_controller.dart`, `views/goals_view.dart`, `views/widgets/goal_card.dart`. Design: claude.ai artifact "Goals" (design canvas) |
-| 1.13.0 | **Gmail stays connected + Paid you back + ☰ menu** (design: claude.ai artifact "Menu, Paid you back, Gmail fixes"; spec: `docs/design/reconcile-notes.md` § 1.13.0). Fix: reopening no longer shows Google's sheet (restore asks only for the Gmail grant, silently, for the saved address `MailList.account`; disconnect revokes it). Sync also runs on app open when a payment is pending. Paid you back: a money-in mail from someone who owes you is offered in To confirm; Yes records a repayment (never income); offers never exceed what they owe. ☰ menu on Home: Reconcile payments (count), Goals, Bank mail sync, Settings (Settings left Home's top bar). Users connected on 1.12 must tap Connect once. Hint on Bank mail sync no longer shows the owner's name. |
+| 1.13.1 | PR review fixes: a failed silent Gmail restore is retried before each sync; Home card "Gmail is not connected" + Reconnect, and a dot on ☰ when anything waits; Home card "Paid you back?"; shop/company/refund names and long names for a one-word saved person never match; each card's "After this" counts the cards above. Bug: the Bank mail sync **Connect** button broke the row's layout (theme filled buttons are full width) — now `AppButtons.compactFilled`. |
+| 1.13.0 | **Gmail stays connected + Paid you back + ☰ menu** (design: claude.ai artifact "Menu, Paid you back, Gmail fixes"; spec: `docs/design/reconcile-notes.md` § 1.13.0). Fix: reopening no longer shows Google's sheet (restore asks only for the Gmail grant, silently, for the saved address `MailList.account`; disconnect revokes it). Sync also runs on app open when a payment is pending. Paid you back: a money-in mail from someone who owes you is offered in To confirm; Yes records a repayment (never income); offers never exceed what they owe. ☰ menu on Home: Reconcile payments (count), Goals, Bank mail sync, Settings (Settings left Home's top bar). Users connected on 1.12 must tap Connect once. |
 | 1.12.1 | Invest emergency card shows whole rupees (usual needs and 6-month target were showing paise). Marketing screenshot group `light_15_marketing_*` (goal in gold grams + rupees). Shareable universal APK `build/share/Panarivu-1.12.1.apk`. |
 | 1.12.0 | **Insights P0+P1** (spec Part 4c; no schema change). P0: invested % and cash left % shown apart everywhere (the 20% win needs invested ≥ 20% and cash ≥ 10%); income title names the second source's own share; one emergency number (liquid buffer vs 6 × usual needs, from the runway) on Invest; untagged strip (bank-mail Unknown + pending UPI) with Tag now. P1: "vs usual" chips (median of last 6 months with entries, like for like to today, MAD swing, ₹500 / 10% floors) on Trends tiles and This month categories; What moved card; Trends 3/6 months vs the months before, category mini bars, "Rising N months in a row"; finding titles. Goal pace: on-track tick, ahead/behind, likely finish and range, Goals card on This month and a Goal pace page with need vs linked. Code: `models/usual.dart`, `views/goal_pace_view.dart`, `views/widgets/compare_chip.dart`. Research: `docs/research/insights_review_2026-12.md`. Design: claude.ai artifact "Insights P0 + P1" |
 
