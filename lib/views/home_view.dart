@@ -10,6 +10,7 @@ import '../core/format.dart';
 import '../core/theme.dart';
 import '../models/month_headline.dart';
 import 'bulk_entry_view.dart';
+import 'app_menu.dart';
 import 'settings_view.dart';
 import 'expense_sheet.dart';
 import 'pay_view.dart';
@@ -31,16 +32,12 @@ class HomeView extends StatelessWidget {
     final app = context.watch<AppController>();
     final s = app.summary;
     return Scaffold(
-      appBar: MonthAppBar(actions: [
+      drawer: const AppMenu(),
+      appBar: MonthAppBar(menu: true, actions: [
         IconButton(
           tooltip: 'Bulk entry',
           icon: const Icon(Icons.event_repeat),
           onPressed: () => openBulkEntry(context),
-        ),
-        IconButton(
-          tooltip: 'Settings',
-          icon: const Icon(Icons.settings_outlined),
-          onPressed: () => openSettings(context),
         ),
       ]),
       floatingActionButton: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [

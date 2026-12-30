@@ -150,7 +150,9 @@ void main() {
       await tester.runAsync(() async => app = await _app());
       await tester.pumpWidget(_shell(app, NavController()));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Settings'));
+      await tester.tap(find.byTooltip('Menu'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Settings'));
       await tester.pumpAndSettle();
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/${dark ? 'dark' : 'light'}_9_settings.png'));
     });
@@ -172,7 +174,9 @@ void main() {
       });
       await tester.pumpWidget(_shell(app, NavController(), reminders));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Settings'));
+      await tester.tap(find.byTooltip('Menu'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Settings'));
       await tester.pumpAndSettle();
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/${dark ? 'dark' : 'light'}_9b_settings_reminder.png'));
     });
@@ -205,7 +209,9 @@ void main() {
       });
       await tester.pumpWidget(_shell(app, NavController(), null, lock, backup));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Settings'));
+      await tester.tap(find.byTooltip('Menu'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Settings'));
       await tester.pumpAndSettle();
       await tester.drag(find.byType(ListView).last, const Offset(0, -500));
       await tester.pumpAndSettle();
@@ -222,7 +228,9 @@ void main() {
       });
       await tester.pumpWidget(_shell(app, NavController(), null, null, backup));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Settings'));
+      await tester.tap(find.byTooltip('Menu'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Settings'));
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(find.text('Restore'), 200, scrollable: find.byType(Scrollable).last);
       await tester.tap(find.text('Restore'));
@@ -270,7 +278,9 @@ void main() {
       await tester.runAsync(lock.init);
       await tester.pumpWidget(_shell(app, NavController(), null, lock));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Settings'));
+      await tester.tap(find.byTooltip('Menu'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Settings'));
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(find.text('App lock'), 200, scrollable: find.byType(Scrollable).last);
       await tester.tap(find.text('App lock'));
@@ -649,7 +659,9 @@ void main() {
           await tester.tap(find.text('Insights').last);
           await tester.pumpAndSettle();
         } else if (name == 'settings') {
-          await tester.tap(find.byTooltip('Settings'));
+          await tester.tap(find.byTooltip('Menu'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Settings'));
           await tester.pumpAndSettle();
         }
         await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/light_13_december_$name.png'));
@@ -797,6 +809,14 @@ void main() {
         debit('m2', '60.00', 'milk@okaxis', 'SANTHI MILKS', DateTime(2026, 11, 24, 8, 6), '432833334444'),
         debit('m3', '349.00', 'swiggy@axl', 'SWIGGY', DateTime(2026, 11, 23, 21, 10), '432855556666'),
         debit('m4', '299.00', 'jio@paytm', 'JIO PREPAID', DateTime(2026, 11, 22, 18, 2), '432877778888'),
+        RawEmail(
+          id: 'c1',
+          from: 'HDFC Bank InstaAlerts <alerts@hdfcbank.bank.in>',
+          subject: 'View: Account update for your HDFC Bank A/c',
+          body: 'Rs.500.00 has been successfully credited to your HDFC Bank account ending in 9354. Transaction Details: '
+              'a. Date: 24-11-26 b. Sender: RAVI KUMAR (VPA: ravi@okaxis) c. UPI Reference No.: 432899990000',
+          receivedAt: DateTime(2026, 11, 24, 9, 12),
+        ),
       ]);
       final c = ReconcileController(app, mail);
       await c.init();
@@ -805,7 +825,7 @@ void main() {
       return (app, c);
     }
 
-    for (final name in ['confirm', 'unknown', 'settings']) {
+    for (final name in ['confirm', 'unknown', 'settings', 'menu']) {
       testWidgets('light marketing mail $name', (tester) async {
         tester.view
           ..physicalSize = const Size(_w * 2, _h * 2)
@@ -829,7 +849,9 @@ void main() {
         ));
         await tester.pumpAndSettle();
         final ctx = tester.element(find.byType(Scaffold).first);
-        if (name == 'settings') {
+        if (name == 'menu') {
+          await tester.tap(find.byTooltip('Menu'));
+        } else if (name == 'settings') {
           openBankMailSettings(ctx);
         } else {
           openReconcile(ctx);
@@ -854,7 +876,7 @@ class _MarketingMail implements PaymentEmailSource {
   @override
   String? get account => _account;
   @override
-  Future<void> restore() async {}
+  Future<void> restore({String? account}) async {}
   @override
   Future<void> connect() async => _account = 'you@gmail.com';
   @override

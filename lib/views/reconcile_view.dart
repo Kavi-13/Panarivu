@@ -26,6 +26,9 @@ class ReconcileView extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.watch<ReconcileController>();
     final confirm = c.toConfirm;
+    final paidBack = c.paidBack;
+    final unknown = c.unknownShownFor(paidBack);
+    final unknownCount = unknown.entries.length + unknown.mails.length;
     return DefaultTabController(
       length: 2,
       child: Scaffold(
@@ -33,7 +36,7 @@ class ReconcileView extends StatelessWidget {
           IconButton(tooltip: 'Bank mail sync settings', icon: const Icon(Icons.tune), onPressed: () => openBankMailSettings(context)),
         ]),
         body: Column(children: [
-          AppTabBar(tabs: [Tab(text: 'To confirm (${confirm.length})'), Tab(text: 'Unknown (${c.unknownCount})')]),
+          AppTabBar(tabs: [Tab(text: 'To confirm (${confirm.length + paidBack.length})'), Tab(text: 'Unknown ($unknownCount)')]),
           Expanded(
             child: TabBarView(children: [
               ScreenList(
@@ -49,7 +52,10 @@ class ReconcileView extends StatelessWidget {
                           _PaymentTile(r: r, icon: Icons.check_circle, color: AppColors.income, line: r.hint(connected: true)),
                       ]),
                     ),
-                  if (confirm.isEmpty && !c.busy) const EmptyNote('No payments waiting for confirmation.'),
+                  if (paidBack.isNotEmpty) CardTitle('Paid you back?'),
+                  for (final p in paidBack) _PaidBackCard(key: ValueKey('paid-${p.key}'), p: p, c: c),
+                  if (confirm.isNotEmpty && paidBack.isNotEmpty) CardTitle('Did it go through?'),
+                  if (confirm.isEmpty && paidBack.isEmpty && !c.busy) const EmptyNote('No payments waiting for confirmation.'),
                   for (final r in confirm) _ConfirmCard(r: r, c: c),
                 ],
               ),
@@ -62,9 +68,9 @@ class ReconcileView extends StatelessWidget {
                     style: AppText.small,
                   ),
                   if (c.error != null) Text(c.error!, style: AppText.small.copyWith(color: AppColors.expense)),
-                  if (c.unknownCount == 0 && !c.busy) const EmptyNote('Nothing to tag.'),
-                  if (c.newMails.isNotEmpty) CardTitle('New · last hour'),
-                  for (final ev in c.newMails)
+                  if (unknownCount == 0 && !c.busy) const EmptyNote('Nothing to tag.'),
+                  if (unknown.mails.isNotEmpty) CardTitle('New · last hour'),
+                  for (final ev in unknown.mails)
                     _TagCard(
                       key: ValueKey('mail-${ev.messageId}'),
                       isDebit: ev.isDebit,
@@ -76,8 +82,8 @@ class ReconcileView extends StatelessWidget {
                       dismissDone: 'Ignored',
                       onDismiss: () => c.ignoreNew(ev),
                     ),
-                  if (c.unknownEntries.isNotEmpty) CardTitle('Unknown'),
-                  for (final e in c.unknownEntries)
+                  if (unknown.entries.isNotEmpty) CardTitle('Unknown'),
+                  for (final e in unknown.entries)
                     _TagCard(
                       key: ValueKey('entry-${e.id}'),
                       isDebit: e.kind == EntryKind.expense,
@@ -160,6 +166,41 @@ class _ConfirmCard extends StatelessWidget {
       ]),
     );
   }
+}
+
+/// "Ravi Kumar paid you ₹500?" with Not this / Yes, record repayment.
+class _PaidBackCard extends StatelessWidget {
+  const _PaidBackCard({super.key, required this.p, required this.c});
+  final PaidBack p;
+  final ReconcileController c;
+
+  @override
+  Widget build(BuildContext context) => AppCard(
+        highlight: true,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: CircleAvatar(child: Text(p.who.person.initials)),
+            title: Text(p.title),
+            subtitle: Text('${p.line}\n${p.owesLine}'),
+            isThreeLine: true,
+          ),
+          const SizedBox(height: AppSpace.sm),
+          Row(children: [
+            Expanded(
+              child: OutlinedButton(onPressed: c.busy ? null : () => c.notPaidBack(p), child: const Text('Not this')),
+            ),
+            const SizedBox(width: AppSpace.sm),
+            Expanded(
+              flex: 2,
+              child: FilledButton(
+                onPressed: c.busy ? null : () => _act(context, () => c.confirmPaidBack(p), 'Repayment recorded'),
+                child: const Text('Yes, record repayment'),
+              ),
+            ),
+          ]),
+        ]),
+      );
 }
 
 class _PaymentTile extends StatelessWidget {

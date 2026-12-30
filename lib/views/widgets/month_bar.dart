@@ -11,7 +11,8 @@ import '../../core/theme.dart';
 class MonthAppBar extends StatelessWidget implements PreferredSizeWidget {
   final String? prefix; // e.g. "Budgets ·"
   final List<Widget> actions; // extra icon buttons after ›
-  const MonthAppBar({super.key, this.prefix, this.actions = const []});
+  final bool menu; // ☰ before ‹ (Home): opens the Scaffold's drawer
+  const MonthAppBar({super.key, this.prefix, this.actions = const [], this.menu = false});
 
   @override
   Size get preferredSize => const Size.fromHeight(64);
@@ -43,6 +44,21 @@ class MonthAppBar extends StatelessWidget implements PreferredSizeWidget {
           Text(title, overflow: TextOverflow.ellipsis),
         ]),
         actions: [prev, next, ...actions],
+      );
+    }
+    if (menu) {
+      return AppBar(
+        toolbarHeight: 64,
+        leadingWidth: 96,
+        leading: Row(children: [
+          Builder(
+            builder: (ctx) => IconButton(tooltip: 'Menu', icon: const Icon(Icons.menu), onPressed: () => Scaffold.of(ctx).openDrawer()),
+          ),
+          prev,
+        ]),
+        titleSpacing: 0,
+        title: Text(prefix == null ? title : '$prefix $title'),
+        actions: [next, ...actions],
       );
     }
     return AppBar(

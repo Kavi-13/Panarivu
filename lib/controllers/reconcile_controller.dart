@@ -4,6 +4,7 @@ import '../core/format.dart' show dateOnly, dayKey, fromDayKey;
 import '../data/gmail_source.dart';
 import '../models/categories.dart';
 import '../models/entry.dart';
+import '../models/ledger.dart';
 import '../models/reconcile/mail_link.dart';
 import '../models/reconcile/payment_email.dart';
 import '../models/reconcile/reconciler.dart';
@@ -32,6 +33,17 @@ class AsRepayment extends UnknownTag {
   final int? personId;
   final String name;
   const AsRepayment({required this.personId, required this.name});
+}
+
+/// A money-in mail (saved as Unknown, or still "New") that looks like [who] paying you back.
+class PaidBack {
+  final PersonBalance who;
+  final Entry? entry; // an Unknown income entry
+  final PaymentEvidence? mail; // a "New" mail of the last hour
+  const PaidBack(this.who, {this.entry, this.mail});
+  int get amountPaise => entry?.amountPaise ?? mail!.amountPaise;
+  String? get payee => entry?.payee ?? mail!.payee;
+  String get key => entry != null ? 'e${entry!.id}' : 'm${mail!.messageId}';
 }
 
 /// Bank mail sync (docs/design/reconcile-notes.md). Bank alert mails in Gmail confirm
@@ -130,6 +142,47 @@ class ReconcileController extends ChangeNotifier {
 
   int get unknownCount => newMails.length + unknownEntries.length;
 
+  /// "Not this" taps of this session: shown in Unknown only.
+  final _notPaidBack = <String>{};
+
+  /// Money-in mails that look like someone who owes you paying you back, newest first.
+  List<PaidBack> get paidBack {
+    final owing = app.owingYou;
+    if (owing.isEmpty) return const [];
+    // What each person still owes after the suggestions already made: two ₹500 mails
+    // never offer ₹1,000 against a ₹500 balance.
+    final left = {for (final b in owing) b.person.id: b.owesYou};
+    final out = <PaidBack>[];
+    void offer(String key, String? payee, int amount, PaidBack Function(PersonBalance) make) {
+      if (_notPaidBack.contains(key)) return;
+      final now = [for (final b in owing) PersonBalance(b.person, left[b.person.id]!, b.youOwe, b.openSinceDay)];
+      final who = MailSync.paidBackBy(payee, amount, now);
+      if (who == null) return;
+      left[who.person.id] = who.owesYou - amount;
+      out.add(make(owing.firstWhere((b) => b.person.id == who.person.id)));
+    }
+
+    for (final ev in newMails.where((m) => !m.isDebit)) {
+      offer('m${ev.messageId}', ev.payee, ev.amountPaise, (b) => PaidBack(b, mail: ev));
+    }
+    for (final e in unknownEntries.where((e) => e.kind == EntryKind.income)) {
+      offer('e${e.id}', e.payee, e.amountPaise, (b) => PaidBack(b, entry: e));
+    }
+    return out;
+  }
+
+  /// "Yes, record repayment": the mail or Unknown entry becomes [PaidBack.who]'s repayment.
+  Future<bool> confirmPaidBack(PaidBack p) {
+    final tag = AsRepayment(personId: p.who.person.id, name: p.who.person.name);
+    return p.entry != null ? retag(p.entry!, tag) : tagNew(p.mail!, tag);
+  }
+
+  /// "Not this": stays in Unknown, to tag by hand.
+  void notPaidBack(PaidBack p) {
+    _notPaidBack.add(p.key);
+    notifyListeners();
+  }
+
   @override
   void dispose() {
     app.removeListener(_onAppChanged);
@@ -152,11 +205,15 @@ class ReconcileController extends ChangeNotifier {
       _coveredFrom = _date(await r.getInt(MailSettings.coveredFrom));
       _floor = _date(await r.getInt(MailRetention.floorKey));
       await _refresh();
-      if (enabled) await source.restore();
+      if (enabled) {
+        final saved = await r.mailList(MailList.account);
+        await source.restore(account: saved.isEmpty ? null : saved.first);
+      }
     } catch (e) {
       debugPrint('Reconcile init failed: ${e.runtimeType}');
     }
     notifyListeners();
+    await onResume(); // opening the app: check bank mail when a payment is waiting
   }
 
   static DateTime? _date(int ms) => ms == 0 ? null : DateTime.fromMillisecondsSinceEpoch(ms);
@@ -172,7 +229,7 @@ class ReconcileController extends ChangeNotifier {
             senders = MailSync.defaultSenders;
           }
           if (syncFrom == null) await _saveSyncFrom(dateOnly(app.clock()).subtract(const Duration(days: 7)));
-          if (!connected) await source.restore();
+          if (!connected) await source.restore(account: (await r.mailList(MailList.account)).firstOrNull);
         }
         await r.setInt(MailSettings.enabled, on ? 1 : 0);
         enabled = on;
@@ -216,11 +273,14 @@ class ReconcileController extends ChangeNotifier {
 
   Future<bool> connect() => _run(() async {
         await source.connect();
+        final a = source.account;
+        await app.repo.setMailList(MailList.account, [?a]);
         if (enabled) await _scan();
       });
 
   Future<bool> disconnect() => _run(() async {
         await source.disconnect();
+        await app.repo.setMailList(MailList.account, const []);
         await _forgetCoverage(); // the next account is read from "Sync from", not from the last sync
         autoConfirmed = const [];
         _results = const {};
