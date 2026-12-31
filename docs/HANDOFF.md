@@ -24,6 +24,11 @@ flutter analyze && flutter test            # 933 tests at 1.13.1
 flutter build apk --release --split-per-abi --split-debug-info=build/debug-info
 ```
 
+**APK versionCode trap:** split-per-ABI APKs get `1000 × ABI + build` (arm64 = 2000 + build, e.g.
+1.13.1+20 → 2020); a universal APK gets just the build (20). A phone that has a split build
+refuses a universal one as a downgrade ("You cannot install the app on your device"). For the
+owner's phone send the **arm64-v8a split** APK; the universal APK is only for fresh installs.
+
 Screenshots: `flutter test tool/screenshots/screens_test.dart --update-goldens` (out/ is gitignored;
 `--plain-name december` renders the owner's real December month).
 
