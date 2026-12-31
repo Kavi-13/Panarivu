@@ -267,6 +267,12 @@ ThemeData buildTheme(Brightness brightness) {
 const tabular = [FontFeature.tabularFigures()];
 
 /// Shared text styles (DRY: no ad-hoc TextStyles in views). Getters, so they follow the palette.
+/// A filled button that fits beside other content (a list row's trailing slot); the
+/// theme's filled buttons are full width.
+abstract final class AppButtons {
+  static ButtonStyle get compactFilled => FilledButton.styleFrom(minimumSize: const Size(44, 44));
+}
+
 class AppText {
   AppText._();
   static TextStyle get cardTitle => TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: AppColors.text, letterSpacing: -0.2);

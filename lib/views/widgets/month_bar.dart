@@ -12,7 +12,8 @@ class MonthAppBar extends StatelessWidget implements PreferredSizeWidget {
   final String? prefix; // e.g. "Budgets ·"
   final List<Widget> actions; // extra icon buttons after ›
   final bool menu; // ☰ before ‹ (Home): opens the Scaffold's drawer
-  const MonthAppBar({super.key, this.prefix, this.actions = const [], this.menu = false});
+  final bool menuDot; // a dot on ☰: something in the menu wants the user
+  const MonthAppBar({super.key, this.prefix, this.actions = const [], this.menu = false, this.menuDot = false});
 
   @override
   Size get preferredSize => const Size.fromHeight(64);
@@ -52,7 +53,13 @@ class MonthAppBar extends StatelessWidget implements PreferredSizeWidget {
         leadingWidth: 96,
         leading: Row(children: [
           Builder(
-            builder: (ctx) => IconButton(tooltip: 'Menu', icon: const Icon(Icons.menu), onPressed: () => Scaffold.of(ctx).openDrawer()),
+            builder: (ctx) => IconButton(
+              tooltip: 'Menu',
+              icon: menuDot
+                  ? Badge(key: const ValueKey('menu-dot'), backgroundColor: AppColors.primary, child: const Icon(Icons.menu))
+                  : const Icon(Icons.menu),
+              onPressed: () => Scaffold.of(ctx).openDrawer(),
+            ),
           ),
           prev,
         ]),

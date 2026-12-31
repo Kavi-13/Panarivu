@@ -37,10 +37,16 @@ class FakeMail implements PaymentEmailSource {
   bool grant = true;
   String? restoredWith;
   int restores = 0;
+  int failRestores = 0; // the next N restores throw (no network)
   @override
   Future<void> restore({String? account}) async {
     restores++;
     restoredWith = account;
+    _account = null;
+    if (failRestores > 0) {
+      failRestores--;
+      throw Exception('offline');
+    }
     if (grant && account != null) _account = account;
   }
 
@@ -157,6 +163,31 @@ void main() {
       expect(c2.connected, isFalse);
     });
 
+    test('a restore that fails at open is tried again on the next resume', () async {
+      await connected(FakeMail());
+      final reopened = FakeMail()..failRestores = 2; // at open, and the retry right after
+      final c2 = ReconcileController(app, reopened);
+      await c2.init();
+      expect(c2.connected, isFalse);
+      expect(c2.needsReconnect, isTrue);
+      await c2.onResume();
+      expect(c2.connected, isTrue, reason: 'retried silently with the saved address');
+      expect(c2.needsReconnect, isFalse);
+    });
+
+    test('connected before 1.13 (no saved address): asks to reconnect', () async {
+      await app.repo.setInt(MailSettings.enabled, 1);
+      final c2 = ReconcileController(app, FakeMail());
+      await c2.init();
+      expect(c2.needsReconnect, isTrue);
+    });
+
+    test('sync off: never asks to reconnect', () async {
+      final c2 = ReconcileController(app, FakeMail());
+      await c2.init();
+      expect(c2.needsReconnect, isFalse);
+    });
+
     test('disconnect forgets the address', () async {
       final c = await connected(FakeMail());
       await c.disconnect();
@@ -253,6 +284,16 @@ void main() {
         credit('c2', '500.00', 'RAVI KUMAR', 'ravi@okaxis', _paidAt.subtract(const Duration(hours: 2)), ref: '830200000012'),
       ]));
       expect(c.paidBack, hasLength(1));
+    });
+
+    test('the second card shows what is left after the first', () async {
+      await raviOwes(1500);
+      final c = await connected(FakeMail([
+        credit('c1', '500.00', 'RAVI KUMAR', 'ravi@okaxis', _paidAt.subtract(const Duration(hours: 3)), ref: '830200000021'),
+        credit('c2', '500.00', 'RAVI KUMAR', 'ravi@okaxis', _paidAt.subtract(const Duration(hours: 2)), ref: '830200000022'),
+      ]));
+      final owes = [for (final p in c.paidBack) p.who.owesYou]..sort();
+      expect(owes, [100000, 150000]);
     });
 
     test('money out is never a repayment suggestion', () async {

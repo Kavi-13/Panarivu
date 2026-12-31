@@ -120,6 +120,24 @@ class ReconcileController extends ChangeNotifier {
   /// Sync on, connected and something to read.
   bool get canSync => enabled && connected && senders.isNotEmpty;
 
+  /// Sync is on but Gmail isn't connected (a lost grant, or connected before 1.13 when
+  /// the address wasn't saved): Home and the menu ask for Connect.
+  bool get needsReconnect => enabled && available && !connected;
+
+  String? _savedAccount; // the address saved at connect (MailList.account)
+
+  /// A failed silent restore (no network at open) is tried again before a sync.
+  Future<void> _restoreQuietly() async {
+    final a = _savedAccount;
+    if (!enabled || connected || a == null) return;
+    try {
+      await source.restore(account: a);
+    } catch (e) {
+      debugPrint('Gmail restore failed: ${e.runtimeType}');
+    }
+    if (connected) notifyListeners();
+  }
+
   /// "Sync from" can't be before this: the 3-month rule, or a later floor set by a restore.
   DateTime get earliestSyncFrom {
     final rule = MailRetention.floorFor(app.clock());
@@ -159,7 +177,7 @@ class ReconcileController extends ChangeNotifier {
       final who = MailSync.paidBackBy(payee, amount, now);
       if (who == null) return;
       left[who.person.id] = who.owesYou - amount;
-      out.add(make(owing.firstWhere((b) => b.person.id == who.person.id)));
+      out.add(make(who)); // with what is left after earlier cards, so "After this" adds up
     }
 
     for (final ev in newMails.where((m) => !m.isDebit)) {
@@ -205,10 +223,8 @@ class ReconcileController extends ChangeNotifier {
       _coveredFrom = _date(await r.getInt(MailSettings.coveredFrom));
       _floor = _date(await r.getInt(MailRetention.floorKey));
       await _refresh();
-      if (enabled) {
-        final saved = await r.mailList(MailList.account);
-        await source.restore(account: saved.isEmpty ? null : saved.first);
-      }
+      _savedAccount = (await r.mailList(MailList.account)).firstOrNull;
+      if (enabled) await source.restore(account: _savedAccount);
     } catch (e) {
       debugPrint('Reconcile init failed: ${e.runtimeType}');
     }
@@ -229,7 +245,7 @@ class ReconcileController extends ChangeNotifier {
             senders = MailSync.defaultSenders;
           }
           if (syncFrom == null) await _saveSyncFrom(dateOnly(app.clock()).subtract(const Duration(days: 7)));
-          if (!connected) await source.restore(account: (await r.mailList(MailList.account)).firstOrNull);
+          if (!connected) await source.restore(account: _savedAccount);
         }
         await r.setInt(MailSettings.enabled, on ? 1 : 0);
         enabled = on;
@@ -273,13 +289,14 @@ class ReconcileController extends ChangeNotifier {
 
   Future<bool> connect() => _run(() async {
         await source.connect();
-        final a = source.account;
+        final a = _savedAccount = source.account;
         await app.repo.setMailList(MailList.account, [?a]);
         if (enabled) await _scan();
       });
 
   Future<bool> disconnect() => _run(() async {
         await source.disconnect();
+        _savedAccount = null;
         await app.repo.setMailList(MailList.account, const []);
         await _forgetCoverage(); // the next account is read from "Sync from", not from the last sync
         autoConfirmed = const [];
@@ -300,6 +317,7 @@ class ReconcileController extends ChangeNotifier {
 
   /// Back in the app (e.g. after paying in the UPI app): sync when something is pending.
   Future<void> onResume() async {
+    await _restoreQuietly();
     if (!canSync) return;
     await _refresh();
     if (_pendingEntries.isNotEmpty) await checkIfStale();
@@ -307,6 +325,8 @@ class ReconcileController extends ChangeNotifier {
 
   /// Opening Reconcile: sync unless one just ran.
   Future<void> checkIfStale() async {
+    if (busy) return;
+    await _restoreQuietly();
     final last = lastSync;
     if (!canSync || busy || (last != null && app.clock().difference(last).abs() < resumeGap)) return;
     await scan();

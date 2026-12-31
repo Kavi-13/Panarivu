@@ -105,12 +105,24 @@ class MailSync {
   /// whole word of [payee], in any order and case; a one-letter word ("Suresh M") may
   /// stand for a written-out one ("SURESH MANI"). Extra words on the bank side are fine.
   /// Two people fit, or none: null (a suggestion is never a guess).
+  static const _businessWords = {
+    'traders', 'trading', 'enterprises', 'enterprise', 'stores', 'store', 'shop', 'mart', 'agency', 'agencies',
+    'services', 'service', 'ltd', 'limited', 'pvt', 'private', 'llp', 'inc', 'co', 'company', 'corporation',
+    'industries', 'solutions', 'technologies', 'tech', 'bank', 'insurance', 'finance', 'hotel', 'restaurant',
+    'bhavan', 'hospital', 'pharmacy', 'medicals', 'motors', 'textiles', 'jewellers', 'foods', 'supermarket',
+    'refund', 'salary', 'payroll', 'cashback', 'interest', 'dividend',
+  };
+
   static PersonBalance? paidBackBy(String? payee, int amountPaise, List<PersonBalance> owing) {
     if (payee == null) return null;
     List<String> words(String s) => s.toLowerCase().split(RegExp(r'[^a-z0-9]+')).where((w) => w.isNotEmpty).toList();
     final written = words(payee);
+    // A shop or company (a refund, a salary) is never a friend paying you back.
+    if (written.any(_businessWords.contains)) return null;
     bool fits(String name) {
       final mine = words(name);
+      // "Ravi" alone could be anyone: only a short personal name ("RAVI", "RAVI KUMAR").
+      if (mine.length == 1 && written.length > 2) return false;
       if (mine.join().length < 3) return false;
       if (!mine.any((w) => w.length >= 3 && written.contains(w))) return false; // initials alone never fit
       final left = [...written];

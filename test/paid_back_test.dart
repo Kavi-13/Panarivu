@@ -34,6 +34,18 @@ void main() {
     expect(MailSync.paidBackBy('ARUN BALA CHANDRAN', 50000, [owes(4, 'A B C', 900)]), isNull);
   });
 
+  test('a shop or company name is never a person paying back', () {
+    expect(MailSync.paidBackBy('RAVI TRADERS', 50000, [owes(1, 'Ravi', 900)]), isNull);
+    expect(MailSync.paidBackBy('RAVI KUMAR ENTERPRISES', 50000, [owes(1, 'Ravi Kumar', 900)]), isNull);
+    expect(MailSync.paidBackBy('SRI RAVI STORES PVT LTD', 50000, [owes(1, 'Ravi', 900)]), isNull);
+  });
+
+  test('a one-word saved name needs a short personal bank name', () {
+    expect(MailSync.paidBackBy('RAVI KUMAR', 50000, [owes(1, 'Ravi', 900)])?.person.id, 1);
+    expect(MailSync.paidBackBy('RAVI', 50000, [owes(1, 'Ravi', 900)])?.person.id, 1);
+    expect(MailSync.paidBackBy('RAVI KUMAR SUNDARAM', 50000, [owes(1, 'Ravi', 900)]), isNull);
+  });
+
   test('two people fit: no guess', () {
     expect(MailSync.paidBackBy('RAVI KUMAR', 50000, [ravi, owes(3, 'Ravi', 900)]), isNull);
   });

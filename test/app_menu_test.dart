@@ -5,7 +5,9 @@ import 'package:budget_tracker/controllers/nav_controller.dart';
 import 'package:budget_tracker/controllers/reconcile_controller.dart';
 import 'package:budget_tracker/data/memory_repository.dart';
 import 'package:budget_tracker/models/entry.dart';
+import 'package:budget_tracker/models/reconcile/mail_link.dart';
 import 'package:budget_tracker/models/upi.dart';
+import 'package:budget_tracker/views/bank_mail_settings_view.dart';
 import 'package:budget_tracker/views/goals_view.dart';
 import 'package:budget_tracker/views/reconcile_view.dart';
 import 'package:budget_tracker/views/settings_view.dart';
@@ -23,7 +25,7 @@ void main() {
       ..devicePixelRatio = 3;
   });
 
-  Future<(AppController, ReconcileController)> setup(WidgetTester tester, {int pending = 0}) async {
+  Future<(AppController, ReconcileController)> setup(WidgetTester tester, {int pending = 0, bool syncOn = false}) async {
     late AppController app;
     late ReconcileController rc;
     await tester.runAsync(() async {
@@ -38,6 +40,7 @@ void main() {
             payee: UpiPayee.manual('shop$i@ybl', 'Shop $i'), totalPaise: 10000, category: 'Food & groceries',
             day: at, upiRef: Entry.appRef(at), pending: true);
       }
+      if (syncOn) await repo.setInt(MailSettings.enabled, 1); // on, but no saved Gmail address
       rc = ReconcileController(app, FakeMail());
       await rc.init();
     });
@@ -90,4 +93,23 @@ void main() {
     expect(find.byType(SettingsView), findsOneWidget);
   });
 
+
+  testWidgets('something waiting: the ☰ button itself shows it, without opening the menu', (tester) async {
+    await setup(tester, pending: 2);
+    expect(find.byKey(const ValueKey('menu-dot')), findsOneWidget);
+  });
+
+  testWidgets('nothing waiting: plain ☰', (tester) async {
+    await setup(tester);
+    expect(find.byKey(const ValueKey('menu-dot')), findsNothing);
+  });
+
+  testWidgets('sync on but Gmail not connected: Home says so and Reconnect opens Bank mail sync', (tester) async {
+    await setup(tester, syncOn: true);
+    expect(find.text('Gmail is not connected'), findsOneWidget);
+    expect(find.byKey(const ValueKey('menu-dot')), findsOneWidget);
+    await tester.tap(find.text('Reconnect'));
+    await tester.pumpAndSettle();
+    expect(find.byType(BankMailSettingsView), findsOneWidget);
+  });
 }

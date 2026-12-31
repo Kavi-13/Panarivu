@@ -724,6 +724,16 @@ extension PaidBackView on PaidBack {
 
 extension ReconcileStatusView on ReconcileController {
   /// Waiting for the user: payments to confirm, paid-back checks and Unknown to tag.
+  /// Home's "Paid you back?" line: one name, or how many.
+  String? get paidBackHomeLine {
+    final p = paidBack;
+    if (p.isEmpty) return null;
+    return p.length == 1 ? '${p.single.title}?' : '${p.length} money-in mails look like repayments';
+  }
+
+  /// The ☰ button shows a dot: something to confirm or tag, or Gmail needs Connect.
+  bool get menuDot => needsReconnect || waitingCount > 0;
+
   int get waitingCount {
     final offered = paidBack;
     final u = unknownShownFor(offered);

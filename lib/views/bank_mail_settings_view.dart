@@ -68,7 +68,7 @@ class _BankMailSettingsViewState extends State<BankMailSettingsView> {
                 title: Text(c.connected ? c.account! : 'Gmail not connected'),
                 trailing: c.connected
                     ? TextButton(onPressed: c.busy ? null : c.disconnect, child: const Text('Disconnect'))
-                    : FilledButton(onPressed: c.busy ? null : c.connect, child: const Text('Connect')),
+                    : FilledButton(onPressed: c.busy ? null : c.connect, style: AppButtons.compactFilled, child: const Text('Connect')),
               ),
             ],
           ]),
